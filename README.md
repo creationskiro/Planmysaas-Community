@@ -8,6 +8,7 @@ This is the free, self-hosted edition of [PlanMySaaS](https://www.planmysaas.com
 - **Project blueprint.** Turn an idea into a full plan: architecture, features, data model, API, UI style, phases, and step-by-step build prompts for your coding AI.
 - **Nova.** The assistant that guides you through both.
 - **Share links and PDF export** for reports and blueprints.
+- **Agents (MCP).** Connect Claude Code, Cursor, Claude Desktop or any MCP client, and let it do the work for you.
 
 What it does not include: Sabha (the AI team that works on your product with you), the Growth dashboard, and the hosted service's admin and billing. Those are part of [PlanMySaaS Cloud](https://www.planmysaas.com).
 
@@ -44,6 +45,43 @@ Without SMTP settings, verification and password-reset emails are printed to the
 ```bash
 docker compose logs app | grep -A6 "\[email\]"
 ```
+
+## Use it from an AI agent (MCP)
+
+The app is also an MCP server at `<APP_URL>/api/mcp`, so an agent can do everything a member does: create ideas, validate them, turn them into projects, generate blueprints and read the results.
+
+1. In the app, open **Settings → Agents (MCP)** and create a key. It acts as you in the workspace that is open, and is shown once.
+2. Connect your agent. For Claude Code:
+
+   ```bash
+   claude mcp add --transport http planmysaas https://your-install.example.com/api/mcp \
+     --header "X-API-Key: pms_ce_..."
+   ```
+
+   For Cursor, Claude Desktop and other clients:
+
+   ```json
+   {
+     "mcpServers": {
+       "planmysaas": {
+         "type": "http",
+         "url": "https://your-install.example.com/api/mcp",
+         "headers": { "X-API-Key": "pms_ce_..." }
+       }
+     }
+   }
+   ```
+
+3. Ask it, for example: *"Create an idea for a booking tool for yoga studios, validate it, and if the verdict is good, build the blueprint."*
+
+There are two ways for the agent to work:
+
+| | Tools | AI used |
+|---|---|---|
+| **On this install's AI** | `create_idea`, `run_validation`, `validation_progress`, `get_validation_report`, `create_project_from_idea`, `create_project`, `run_research`, `generate_blueprint`, `project_status`, `get_blueprint` | The server's key (or the member's own key) |
+| **Written by the agent** | `list_ideas`, `next_validation_step`, `submit_section`, `list_projects`, `blueprint_progress`, `next_blueprint_step`, `submit_blueprint_answer` | The agent's own model. No server key is needed; the app checks and saves each step. |
+
+Revoke a key in the same Settings page and the agent loses access at once.
 
 ## Configuration
 

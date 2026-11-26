@@ -11,6 +11,7 @@ import {
   Bot,
   ChevronLeft,
   X,
+  Plug,
 } from "lucide-react"
 import { prewarmRoute } from "@/lib/cache/route-prewarm"
 
@@ -34,6 +35,7 @@ const SETTINGS_NAV = [
     title: "Security & Access",
     items: [
       { href: "/app/settings/ai-key", label: "Your AI", icon: Bot },
+      { href: "/app/settings/agents", label: "Agents (MCP)", icon: Plug },
       { href: "/app/settings/security", label: "Security & 2FA", icon: ShieldCheck },
     ],
   },

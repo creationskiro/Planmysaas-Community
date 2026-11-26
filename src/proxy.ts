@@ -29,6 +29,9 @@ const PUBLIC_ROUTES = [
   /^\/api\/auth\//,
   /^\/api\/health(\/|$)/,
   /^\/api\/share\//,
+  // MCP for AI agents: no session cookie, the route checks the member's
+  // key (Settings → Agents) itself.
+  /^\/api\/mcp$/,
   /^\/r\//,
   /^\/plan\/[A-Za-z0-9_-]+$/,
   /^\/_next/,
@@ -132,6 +135,7 @@ export default async function proxyMiddleware(request: NextRequest) {
       path.startsWith("/api/testers/") ||
       path.startsWith("/api/health/") ||
       path.startsWith("/api/public/") ||
+      path === "/api/mcp" ||           // key-authenticated, no cookie
       path.startsWith("/api/contact")  // public form, no session
     if (!exempt) {
       const allowed = [

@@ -3441,3 +3441,21 @@ model ServiceDocDigest {
 /// first and last seen, the latest sample, and the last few occurrences — so
 /// a noisy bug can't grow the table. The text comes from the founder's users'
 /// requests: it is data, and the Ops agent is told so.
+/// One blueprint stage written by a member's own AI over MCP (/api/mcp):
+/// the answers so far, keyed by the prompt they answer. When every prompt the
+/// stage needs is answered, the stage is saved like an app run.
+model ByoBlueprintRun {
+  id        String   @id @default(cuid())
+  /// Plain id: Project rows are never deleted.
+  projectId String
+  /// GenerationStage: product_definition | architecture | features | tech_design | phases
+  stage     String
+  /// Prompt key (sha-256 of the exact prompt) → the AI's answer.
+  answers   Json     @default("{}")
+  /// MCP client that wrote the answers, when it named itself.
+  client    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, stage])
+}
