@@ -1,0 +1,1723 @@
+/* Fonts are fetched from Google Fonts (cached on Google's CDN, not ours).
+   Trimmed from 5 Inter weights × 8 Inter Tight weights × italic variants
+   down to the weights actually used: Inter 400/500/600/700 and Inter Tight
+   500/600/700 + italic 600. Cuts font fetches by ~50% and shrinks the
+   "Other file type" crawl pressure flagged in GSC (was 65% of total).
+   Inter is also loaded via next/font in layout.tsx (exposed as
+   --font-inter for error/not-found pages); kept here because globals.css
+   and many components reference `font-family: "Inter"` directly. */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,500;0,600;0,700;1,600&display=swap");
+@import "tailwindcss";
+/* tw-animate-css ships the shadcn animation utilities (animate-in /
+   animate-out / fade-in-0 / zoom-in-95 / slide-in-from-* ) that the
+   Dialog, Popover, DropdownMenu, Select, Sheet primitives depend on for
+   their data-state transitions. v4-native replacement for the older
+   tailwindcss-animate plugin. Added 2026-05-31. */
+@import "tw-animate-css";
+
+/* Force the canonical Tailwind v4 cascade-layer order. Without this explicit
+   statement the build (Turbopack + Lightning CSS + the tw-animate-css import)
+   emitted only `@layer components;`, leaving the theme/base/utilities order
+   ambiguous — the base Preflight reset (`* { padding:0; margin:0 }`) ended up
+   winning over the `p-*` / `m-*` utilities, so EVERY Tailwind padding/margin
+   class resolved to 0 app-wide. That silently flattened all spacing in the
+   Tailwind-styled surfaces (idea-validation section views, shadcn parts) while
+   inline-styled surfaces looked fine. Declaring the order here (utilities last
+   = highest priority) makes the utilities correctly beat the reset. */
+@layer theme, base, components, utilities;
+
+/* ── Tailwind v4: explicitly scan all source files ─── */
+@source "../**/*.{ts,tsx}";
+@source "../../src/**/*.{ts,tsx}";
+
+/* ── Design tokens (Tailwind v4 @theme) ─────────────── */
+@theme {
+  --font-sans: "Inter", system-ui, sans-serif;
+
+  /* These reference CSS custom properties set per-theme below */
+  --color-background:          var(--bg);
+  --color-foreground:          var(--fg);
+  --color-card:                var(--card);
+  --color-card-foreground:     var(--card-fg);
+  --color-muted:               var(--muted);
+  --color-muted-foreground:    var(--muted-fg);
+  --color-border:              var(--border);
+  --color-input:               var(--input);
+  --color-primary:             #FF7A00;
+  --color-primary-foreground:  #ffffff;
+  --color-secondary:           var(--muted);
+  --color-secondary-foreground:var(--fg);
+  --color-accent:              var(--muted);
+  --color-accent-foreground:   var(--fg);
+  --color-destructive:         #ef4444;
+  --color-destructive-foreground: #fafafa;
+  --color-popover:             var(--card);
+  --color-popover-foreground:  var(--card-fg);
+  /* shadcn focus-ring token. Mapped to the brand orange so every primitive
+     (Button, Dialog close, Select, etc.) gets a consistent focus halo. */
+  --color-ring:                var(--ring);
+  /* Base radius. shadcn's CVA recipes compute sm/md/lg from this single value
+     via `rounded-[calc(var(--radius)-Npx)]`; keeping it at 8px matches our
+     existing --radius-lg so migrated surfaces visually match inline ones. */
+  --radius: 8px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+}
+
+/*
+ * ── Light theme ── 60/30/10 rule ──
+ *
+ * 60% dominant  : #FCFCFC, #F6F6F6 — canvas, page backgrounds
+ * 30% secondary : #EDEDED, #E8E8E8, #DCDCDC — borders, muted surfaces, dividers
+ * 10% accent    : #FF7A00 — brand, CTAs, active states, focus rings
+ * Text          : #1B1B1B (primary), #2E2E30 (headings), #59595B (secondary)
+ */
+:root,
+[data-theme="light"] {
+  /* 60% — dominant surfaces */
+  --bg:             #F6F6F6;
+  --card:           #FCFCFC;
+  --surface:        #FCFCFC;
+  --surface-hover:  #F0F0F0;
+  --elevated:       #FFFFFF;
+  /* 30% — secondary / structural */
+  --muted:          #EDEDED;
+  --border:         #E8E8E8;
+  --input:          #E8E8E8;
+  --elevated-border: #DCDCDC;
+  --three-pane-border: #E8E8E8;
+  --scrollbar-thumb: #DCDCDC;
+  --scrollbar-thumb-hover: #C8C8C8;
+  --skeleton-from:  #EDEDED;
+  --skeleton-to:    #E2E2E2;
+  /* Text — high contrast hierarchy */
+  --fg:             #1B1B1B;
+  --card-fg:        #1B1B1B;
+  --fg-secondary:   #59595B;
+  --muted-fg:       #59595B;
+  --fg-tertiary:    #8A8A8C;
+  --fg-disabled:    #BDBDBD;
+  /* Overlays */
+  --hover-overlay:  rgba(0,0,0,0.025);
+  --active-overlay: rgba(0,0,0,0.045);
+  /* 10% — accent (brand orange + scales) */
+  --accent:         #FF7A00;
+  --accent-hover:   #E86E00;
+  --accent-muted:   rgba(255,122,0,0.06);
+  --accent-emphasis: rgba(255,122,0,0.12);
+  --accent-fg:      #FFFFFF;
+  /* shadcn focus-ring colour — brand orange so every primitive (Button,
+     Dialog close, Select trigger, etc.) gets a consistent halo. Same value
+     in light + dark since focus is meant to be brand-loud regardless of mode. */
+  --ring:           #FF7A00;
+  /* Brand alias — used by marketing pages (book, buy-book, playbook-templates) */
+  --brand:          #FF7A00;
+  --brand-hover:    #FF9A35;
+  --brand-muted:    rgba(255,122,0,0.06);
+  /* The orange gradient used on hero CTAs, sidebar logos, primary buttons.
+     Was hardcoded ~20+ places as `linear-gradient(135deg, #FF7A00, #FF9A35)`
+     — single source of truth here so a future brand-tweak is one-line. */
+  --gradient-brand: linear-gradient(135deg, #FF7A00, #FF9A35);
+  /* Modal / drawer overlay color. Was hardcoded `rgba(0,0,0,0.4-0.55)`
+     across feedback-widget / app-shell / project-sidebar / modals — now
+     tokenized so dark-mode users get a slightly heavier overlay. */
+  --backdrop:       rgba(0,0,0,0.42);
+  /* Semantic — muted, never neon */
+  --success:        #1A7D54;
+  --success-muted:  rgba(26,125,84,0.06);
+  --warning:        #B06D00;
+  --warning-muted:  rgba(176,109,0,0.06);
+  --destructive:    #C93545;
+  --destructive-muted: rgba(201,53,69,0.06);
+  --info:           #2563EB;
+  --info-muted:     rgba(37,99,235,0.06);
+  /* Elevation — minimal, Notion/Linear style */
+  --shadow-xs:      0 1px 2px rgba(0,0,0,0.03);
+  --shadow-sm:      0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.02);
+  --shadow-md:      0 4px 12px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.03);
+  --shadow-lg:      0 8px 24px rgba(0,0,0,0.07), 0 2px 6px rgba(0,0,0,0.03);
+}
+
+/* ── Dark theme ── Inspired by Linear/Vercel ── */
+[data-theme="dark"] {
+  --bg:             #111113;
+  --fg:             #ededef;
+  --card:           #1a1a1d;
+  --card-fg:        #ededef;
+  --muted:          #222225;
+  --muted-fg:       #8b8b8e;
+  --border:         #2a2a2e;
+  --input:          #2a2a2e;
+  --surface:        #1a1a1d;
+  --surface-hover:  #222225;
+  --scrollbar-thumb: #333338;
+  --scrollbar-thumb-hover: #44444a;
+  --skeleton-from:  #1e1e22;
+  --skeleton-to:    #28282d;
+  --three-pane-border: #2a2a2e;
+  /* Text hierarchy */
+  --fg-secondary:   #8b8b8e;
+  --fg-tertiary:    #5c5c5f;
+  --fg-disabled:    #3d3d40;
+  /* Overlays */
+  --hover-overlay:  rgba(255,255,255,0.04);
+  --active-overlay: rgba(255,255,255,0.06);
+  /* Accent */
+  --accent:         #FF7A00;
+  --accent-hover:   #FF9A35;
+  --accent-muted:   rgba(255,122,0,0.10);
+  --accent-emphasis: rgba(255,122,0,0.18);
+  --accent-fg:      #FFFFFF;
+  /* shadcn focus-ring colour (dark mode) — same brand orange as light mode. */
+  --ring:           #FF7A00;
+  /* Brand alias — used by marketing pages (book, buy-book, playbook-templates) */
+  --brand:          #FF7A00;
+  --brand-hover:    #FF9A35;
+  --brand-muted:    rgba(255,122,0,0.10);
+  --gradient-brand: linear-gradient(135deg, #FF7A00, #FF9A35);
+  /* Heavier overlay for dark mode — pure black on black-ish bg can disappear */
+  --backdrop:       rgba(0,0,0,0.62);
+  /* Semantic — brighter for dark backgrounds */
+  --success:        #3dd68c;
+  --success-muted:  rgba(61,214,140,0.10);
+  --warning:        #f0b429;
+  --warning-muted:  rgba(240,180,41,0.10);
+  --destructive:    #f27474;
+  --destructive-muted: rgba(242,116,116,0.10);
+  --info:           #6d9eff;
+  --info-muted:     rgba(109,158,255,0.10);
+  /* Elevation */
+  --elevated:       #222225;
+  --elevated-border: #333338;
+  --shadow-xs:      0 1px 2px rgba(0,0,0,0.2);
+  --shadow-sm:      0 1px 3px rgba(0,0,0,0.3), 0 1px 2px rgba(0,0,0,0.15);
+  --shadow-md:      0 4px 12px rgba(0,0,0,0.3), 0 1px 3px rgba(0,0,0,0.15);
+  --shadow-lg:      0 8px 24px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.2);
+}
+
+/* ─────────────────────────────────────────────────────
+   Idea-validation surface — dark-mode semantic text fix
+   ─────────────────────────────────────────────────────
+   The idea-validation section views use Tailwind semantic text colors
+   (text-emerald-700, text-amber-700, text-red-700, …). Those `-600/-700/-800`
+   shades are tuned for LIGHT backgrounds; on the app's default dark surface
+   (#111113 / card #1a1a1d) they drop to ~2.5-3:1 contrast — barely legible,
+   especially for the small bold uppercase labels they're used on.
+
+   Rather than rewrite 30+ view files (and break light mode), we scope a
+   remap to `.iv-surface` (added on IdeaContentShell) ONLY under the dark
+   theme, bumping each semantic hue to its `-400` shade which reads cleanly
+   on dark. Light mode is untouched. Backgrounds/borders already use low-alpha
+   tints that composite fine on either theme, so only the text needs fixing.
+
+   Specificity: `[data-theme="dark"] .iv-surface .text-x` (0,3,0) beats the
+   Tailwind utility (0,1,0), so no !important needed. */
+[data-theme="dark"] .iv-surface .text-emerald-800,
+[data-theme="dark"] .iv-surface .text-emerald-700,
+[data-theme="dark"] .iv-surface .text-emerald-600 { color: #34d399; }
+
+[data-theme="dark"] .iv-surface .text-red-800,
+[data-theme="dark"] .iv-surface .text-red-700,
+[data-theme="dark"] .iv-surface .text-red-600,
+[data-theme="dark"] .iv-surface .text-red-500 { color: #f87171; }
+
+[data-theme="dark"] .iv-surface .text-amber-800,
+[data-theme="dark"] .iv-surface .text-amber-700,
+[data-theme="dark"] .iv-surface .text-amber-600 { color: #fbbf24; }
+
+[data-theme="dark"] .iv-surface .text-orange-700,
+[data-theme="dark"] .iv-surface .text-orange-600 { color: #fb923c; }
+
+[data-theme="dark"] .iv-surface .text-sky-700,
+[data-theme="dark"] .iv-surface .text-sky-600 { color: #38bdf8; }
+
+[data-theme="dark"] .iv-surface .text-violet-700,
+[data-theme="dark"] .iv-surface .text-violet-600 { color: #a78bfa; }
+
+[data-theme="dark"] .iv-surface .text-rose-700,
+[data-theme="dark"] .iv-surface .text-rose-600 { color: #fb7185; }
+
+/*
+ * ── Admin tokens ──────────────────────────────────
+ * Independent of the app's light/dark theme because admin is a
+ * power-user tool with its own aesthetic (deep near-black + orange
+ * accent). Mapping to data-admin-theme lets the future "Admin
+ * theme" switcher in ProfileDropdown actually do something.
+ *
+ * Default resolves to dark-admin via :root below. Setting
+ * `data-admin-theme="light"` on <html> flips to a lighter palette.
+ *
+ * Every `src/app/admin/**` file + admin-only components in
+ * `src/components/admin/` + `src/components/layout/ImpersonationBanner`
+ * MUST reference these instead of raw hex. CLAUDE.md Hard Rule #1.
+ */
+:root {
+  --admin-bg:             #09090b;
+  --admin-surface:        #0d0d10;
+  --admin-surface-elevated: #111115;
+  --admin-rail:           #0a0a0c;
+  --admin-topbar-bg:      #0a0a0c;
+  --admin-border:         #16161a;
+  --admin-border-strong:  #1c1c22;
+  --admin-border-subtle:  #141418;
+  --admin-divider:        #1a1a1f;
+
+  --admin-fg:             #fafafa;
+  --admin-fg-primary:     #ffffff;
+  --admin-fg-muted:       #a1a1aa;
+  --admin-fg-subtle:      #71717a;
+  --admin-fg-tertiary:    #52525b;
+  --admin-fg-disabled:    #3f3f46;
+  --admin-fg-ghost:       #27272a;
+
+  --admin-hover:          #12121a;
+  --admin-active:         #1a1a1f;
+  --admin-active-strong:  #1e1e22;
+
+  --admin-accent:         #FF7A00;
+  --admin-accent-hover:   #FF9A35;
+  --admin-accent-soft:    rgba(255,122,0,0.08);
+  --admin-accent-muted:   rgba(255,122,0,0.18);
+  --admin-accent-strong:  rgba(255,122,0,0.30);
+
+  --admin-success:        #22c55e;
+  --admin-success-soft:   rgba(34,197,94,0.10);
+  --admin-success-muted:  rgba(34,197,94,0.18);
+
+  --admin-warn:           #f59e0b;
+  --admin-warn-soft:      rgba(245,158,11,0.10);
+  --admin-warn-muted:     rgba(245,158,11,0.18);
+
+  --admin-danger:         #ef4444;
+  --admin-danger-soft:    rgba(239,68,68,0.10);
+  --admin-danger-muted:   rgba(239,68,68,0.18);
+  --admin-danger-strong:  rgba(239,68,68,0.30);
+
+  /* Cluster accents — used by AdminSidebar per-section dots + active
+     borders. Kept as named admin tokens so theming can tint them. */
+  --admin-cluster-orange: #FF7A00;
+  --admin-cluster-blue:   #3b82f6;
+  --admin-cluster-purple: #a855f7;
+  --admin-cluster-green:  #22c55e;
+  --admin-cluster-amber:  #f59e0b;
+  --admin-cluster-cyan:   #06b6d4;
+  --admin-cluster-red:    #ef4444;
+  --admin-cluster-pink:   #ec4899;
+}
+
+[data-admin-theme="light"] {
+  --admin-bg:             #fafafa;
+  --admin-surface:        #ffffff;
+  --admin-surface-elevated: #ffffff;
+  --admin-rail:           #f4f4f5;
+  --admin-topbar-bg:      #ffffff;
+  --admin-border:         #e4e4e7;
+  --admin-border-strong:  #d4d4d8;
+  --admin-border-subtle:  #eeeeef;
+  --admin-divider:        #e4e4e7;
+
+  --admin-fg:             #18181b;
+  --admin-fg-primary:     #000000;
+  --admin-fg-muted:       #52525b;
+  --admin-fg-subtle:      #71717a;
+  --admin-fg-tertiary:    #a1a1aa;
+  --admin-fg-disabled:    #d4d4d8;
+  --admin-fg-ghost:       #e4e4e7;
+
+  --admin-hover:          #f4f4f5;
+  --admin-active:         #e4e4e7;
+  --admin-active-strong:  #d4d4d8;
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────
+   MUST live in @layer base. Tailwind v4 emits utilities in @layer utilities,
+   and UNLAYERED CSS beats ALL layers regardless of specificity. When this
+   reset was unlayered its `margin:0; padding:0` silently overrode every
+   Tailwind `p-*`/`m-*`/`px-*`/`space-y-*` utility → they all resolved to 0.
+   That's why the idea-validation section views (which style entirely with
+   Tailwind classes) rendered cramped/overlapping while the inline-styled
+   surfaces looked fine. Inside @layer base, utilities correctly win. */
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    border-color: var(--border);
+    margin: 0;
+    padding: 0;
+  }
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Inter", system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Inter", system-ui, sans-serif;
+  font-feature-settings: "rlig" 1, "calt" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* Hero section centering helpers */
+.hero-center {
+  text-align: center;
+  max-width: 42rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+.hero-section-wrap {
+  max-width: 64rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 4rem 1.5rem 2.5rem;
+}
+
+
+/* ── Spin animation ─────────────────────────────── */
+@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+.spin { animation: spin 0.9s linear infinite; }
+
+/* ── Scrollbars ──────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* ── Selection ───────────────────────────────────── */
+::selection {
+  background: rgba(255, 122, 0, 0.15);
+  color: var(--fg);
+}
+
+/* ── Focus ring ──────────────────────────────────── */
+/* One ring for the whole product. Keyboard users need to see where they are on
+   every surface, not only on the twelve files that remembered to style it. */
+:focus-visible {
+  outline: 2px solid var(--ring, #FF7A00);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* ── Reduced motion ──────────────────────────────────
+   A system-level preference, not a nice-to-have: for some people motion causes
+   nausea or migraine. Transitions collapse to near-zero rather than 0 so state
+   changes still fire their transitionend handlers. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Skip to content ─────────────────────────────────
+   The first tab stop on every page. Without it, a keyboard or screen-reader
+   user walks the whole sidebar and top bar before reaching the screen they
+   opened. Visible only while focused. */
+.skip-to-content {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 10000;
+  padding: 10px 16px;
+  border-radius: var(--radius, 8px);
+  background: var(--card, #fff);
+  color: var(--fg, #111);
+  border: 1px solid var(--border, #ddd);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-to-content:focus-visible {
+  transform: translateY(0);
+}
+
+/* ── Phone safety net for the app surface ─────────────
+   The app is designed for wide screens, but a phone must still be able to
+   READ a blueprint or a report. These rules stop the three things that make a
+   long document unreadable on a small screen — a code block, a table, or a
+   media element wider than the viewport — by letting each one scroll inside
+   its own box instead of dragging the page sideways with it.
+
+   Scoped to #main-content and to phone widths, so no desktop layout changes. */
+@media (max-width: 768px) {
+  #main-content pre,
+  #main-content code {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* A table that cannot fit becomes its own horizontal scroller. */
+  #main-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #main-content img,
+  #main-content svg,
+  #main-content video,
+  #main-content canvas {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Grid and flex children default to min-width:auto, which is how one long
+     word or one wide child pushes a whole column past the screen. */
+  #main-content > *,
+  #main-content [class*="grid"] > *,
+  #main-content [class*="flex"] > * {
+    min-width: 0;
+  }
+
+  /* URLs, IDs and API keys wrap instead of extending the page. */
+  #main-content p,
+  #main-content li,
+  #main-content dd,
+  #main-content td {
+    overflow-wrap: break-word;
+  }
+}
+
+/* Visually hidden, still read aloud. */
+.sr-only-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* ── Surface utility ─────────────────────────────── */
+.surface {
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.surface-hover {
+  transition: background 0.15s ease;
+}
+.surface-hover:hover {
+  background: var(--surface-hover);
+}
+
+/* ── Text gradient ───────────────────────────────── */
+.text-gradient {
+  background: linear-gradient(135deg, #FF7A00 0%, #E86E00 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* ── Premium glow button ─────────────────────────── */
+@keyframes btn-aura-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+.btn-premium {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 28px;
+  border: none;
+  border-radius: 99px;
+  cursor: pointer;
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #fff;
+  overflow: hidden;
+  text-decoration: none;
+  background: linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0) 100%), #111113;
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,0.18),
+    inset 0 -1px 1px rgba(0,0,0,0.4),
+    0 4px 20px -5px rgba(0,0,0,0.4),
+    0 0 0 1px rgba(255,255,255,0.08);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.btn-premium:hover {
+  transform: scale(1.025);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,0.18),
+    inset 0 -1px 1px rgba(0,0,0,0.4),
+    0 8px 32px -5px rgba(0,0,0,0.35),
+    0 0 0 1px rgba(255,255,255,0.12);
+}
+
+.btn-premium:active { transform: scale(0.97); }
+
+.btn-premium .btn-glow {
+  position: absolute;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,122,0,0.6) 0%, transparent 70%);
+  filter: blur(12px);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.3s;
+  mix-blend-mode: screen;
+}
+
+.btn-premium:hover .btn-glow { opacity: 1; }
+
+.btn-premium .btn-aura {
+  position: absolute;
+  inset: -2px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, rgba(255,122,0,0.20), rgba(232,110,0,0.15), rgba(255,122,0,0.20));
+  filter: blur(8px);
+  opacity: 0.4;
+  animation: btn-aura-pulse 3s ease-in-out infinite;
+  z-index: -1;
+}
+
+.btn-premium .btn-inner {
+  position: absolute;
+  inset: 1px;
+  border-radius: 99px;
+  background: #111113;
+  transition: background 0.3s;
+}
+
+.btn-premium .btn-text {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Skeleton shimmer ────────────────────────────── */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-from) 25%,
+    var(--skeleton-to) 50%,
+    var(--skeleton-from) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+/* ── Fade in animation ───────────────────────────── */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out;
+}
+
+/* ── Slide-up entrance ───────────────────────────── */
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.3s ease-out both;
+}
+
+/* ── Scale-in (modal/palette entrance) ───────────── */
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.95) translateY(-8px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.animate-scale-in {
+  animation: scale-in 0.15s ease-out;
+}
+
+/* ── Stagger children ────────────────────────────── */
+.stagger-children > * {
+  opacity: 0;
+  animation: slide-up 0.3s ease-out both;
+}
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 40ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 80ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 160ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 200ms; }
+.stagger-children > *:nth-child(7) { animation-delay: 240ms; }
+.stagger-children > *:nth-child(8) { animation-delay: 280ms; }
+
+/* ── Pulse dot ───────────────────────────────────── */
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(1.3); }
+}
+
+.animate-pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+/* ── Card hover effects ──────────────────────────── */
+.card-hover {
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.card-hover:hover {
+  border-color: #FF7A00 !important;
+  box-shadow: 0 4px 16px rgba(255, 122, 0, 0.08);
+  transform: translateY(-1px);
+}
+
+/* ── Smooth number transition ────────────────────── */
+.count-up {
+  transition: all 0.4s ease-out;
+}
+
+/* ── Progress bar fill animation ─────────────────── */
+@keyframes fill-bar {
+  from { width: 0; }
+}
+
+.animate-fill {
+  animation: fill-bar 0.6s ease-out;
+}
+
+/* ── Marketing page responsive helpers ───────────── */
+
+/* Section padding */
+.mkt-section {
+  padding: 96px 24px;
+}
+.mkt-section-alt {
+  padding: 96px 24px;
+  border-top: 1px solid var(--border);
+  background-color: var(--muted);
+}
+.mkt-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+/* Grids */
+.mkt-how-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
+}
+.mkt-feat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.mkt-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+}
+
+/* Hero dashboard image wrapper — hide on mobile */
+.hero-dashboard-wrap {
+  margin-left: auto;
+  margin-right: auto;
+  margin-top: -4rem;
+  max-width: 80rem;
+  mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+}
+.hero-dashboard-skew {
+  perspective: 1200px;
+  mask-image: linear-gradient(to right, black 50%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 50%, transparent 100%);
+  margin-right: -14rem;
+  padding-left: 14rem;
+}
+
+/* CTA section */
+.mkt-cta-section {
+  padding: 96px 24px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  background: radial-gradient(ellipse 60% 50% at 50% 100%, rgba(255,122,0,0.20) 0%, transparent 70%);
+}
+
+/* Roadmap filter bar stickiness */
+.roadmap-filter-bar {
+  position: sticky;
+  top: 58px;
+  z-index: 10;
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Tablet ─────────────────────── ≤ 900px */
+@media (max-width: 900px) {
+  .mkt-how-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+  .mkt-feat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .mkt-pricing-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ── Mobile ─────────────────────── ≤ 600px */
+@media (max-width: 600px) {
+  .mkt-section,
+  .mkt-section-alt,
+  .mkt-cta-section {
+    padding: 56px 16px;
+  }
+  .mkt-how-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .mkt-feat-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .mkt-pricing-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  /* Hide the complex 3D skewed dashboard image on mobile — too wide */
+  .hero-dashboard-wrap {
+    display: none;
+  }
+  .hero-section-wrap {
+    padding: 2.5rem 1rem 1.5rem;
+  }
+}
+
+/* ── Three-pane layout ───────────────────────────── */
+.three-pane-layout {
+  display: grid;
+  grid-template-columns: 220px 300px 1fr;
+  overflow: hidden;
+}
+
+.three-pane-left {
+  border-right: 1px solid var(--three-pane-border);
+  overflow-y: auto;
+}
+
+.three-pane-middle {
+  border-right: 1px solid var(--three-pane-border);
+  overflow-y: auto;
+}
+
+.three-pane-right {
+  overflow-y: auto;
+}
+
+/* ── Status color helpers ────────────────────────── */
+.status-draft    { color: #71717a; }
+.status-active   { color: #16a34a; }
+.status-pending  { color: #d97706; }
+.status-locked   { color: #FF7A00; }
+.status-failed   { color: #f87171; }
+.status-archived { color: #52525b; }
+
+/* ─────────────────────────────────────────────────────
+   App Shell — Sidebar
+───────────────────────────────────────────────────── */
+.app-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: var(--bg);
+  transition: transform 0.25s ease;
+  /* Ensure sidebar doesn't overflow on desktop */
+  overflow: hidden;
+}
+
+/* App Top Bar */
+.app-topbar {
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background-color: var(--card);
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+}
+
+/* Hamburger: always in DOM, hidden on desktop */
+.topbar-hamburger {
+  display: none;
+}
+
+/* Search: always visible on desktop */
+.topbar-search {
+  display: block;
+}
+
+/* ─────────────────────────────────────────────────────
+   Mobile ≤ 768px
+───────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  /* Sidebar becomes a fixed overlay, slides in from the left */
+  .app-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 40;
+    transform: translateX(-100%);
+    box-shadow: 4px 0 24px rgba(0,0,0,0.12);
+  }
+  .app-sidebar--open {
+    transform: translateX(0);
+  }
+  /* Show hamburger on mobile */
+  .topbar-hamburger {
+    display: flex;
+  }
+  /* Hide the wide search bar on mobile */
+  .topbar-search {
+    display: none;
+  }
+  /* Three-pane: show only main content panel */
+  .three-pane-layout {
+    grid-template-columns: 1fr;
+  }
+  .three-pane-left,
+  .three-pane-middle {
+    display: none;
+  }
+  /* Reduce overall section padding */
+  .mkt-section,
+  .mkt-section-alt,
+  .mkt-cta-section {
+    padding: 56px 16px;
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   App Page Utilities — responsive grids & layout
+───────────────────────────────────────────────────── */
+
+/* Dashboard root — outer container scrolls (hero + banners + KPI grid
+   + everything in one unified scroll context). The inner .app-page-body
+   loses its own scroll inside dash-root so we don't have nested scrollers
+   competing for touch/wheel events. Scoped via parent selector so other
+   pages (projects-list, settings, billing) keep .app-page-body's own
+   scroll behavior. Pre-fix the hero was pinned at top while only KPIs
+   scrolled below — looked "fixed" on every viewport. */
+.dash-root .app-page-body {
+  overflow: visible !important;
+  flex: 0 0 auto;
+}
+
+/* Stats bar: 4 cols on desktop */
+.app-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+/* Quick-actions / plan-cards / usage bars: 3 cols */
+.app-3col-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+/* 2-col grids (e.g. invite role picker) */
+.app-2col-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+/* Scrollable content area padding */
+.app-page-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* Page header — wrap on small screens */
+.page-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ─────────────────────────────────────────────────────
+   App Tablet ≤ 1024px
+───────────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  .app-3col-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   App Mobile ≤ 768px
+───────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  /* Stats: 2 cols */
+  .app-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  /* Quick-actions / plans / usage: 2 cols */
+  .app-3col-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   App Phone ≤ 480px — collapse to single column so each
+   card gets the full content width and labels never
+   truncate. iPhone SE / Galaxy S Mini / older Android.
+───────────────────────────────────────────────────── */
+@media (max-width: 480px) {
+  .app-stats-grid { grid-template-columns: 1fr; }
+  .app-3col-grid  { grid-template-columns: 1fr !important; }
+  .app-2col-grid  { grid-template-columns: 1fr !important; }
+  /* Page padding even tighter on phones — was 16px, now 12px */
+  .app-page-body  { padding: 12px; gap: 16px; }
+  /* Content padding: tighter on mobile */
+  .app-page-body {
+    padding: 16px;
+    gap: 20px;
+  }
+  /* Dashboard hero: tighter padding */
+  /* Dashboard hero — stays visible on mobile per user clarification
+     (2026-04-30). Tightened padding so it doesn't dominate the viewport
+     above the KPI grid; content stacks vertically (hero-top wraps in
+     dashboard-client's own @media block). */
+  .dash-hero {
+    padding: 14px 14px 12px !important;
+  }
+  /* Dashboard hero header: stack vertically on mobile so the greeting
+     line breaks cleanly and the action buttons get full-width treatment
+     below. */
+  .dash-hero-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  /* Action buttons row — if more buttons get added in future, the hero
+     wrap-flexbox already handles overflow. Keep flex-wrap on so they
+     stack rather than horizontal-scroll (cleaner thumb reach). */
+  .dash-hero-actions {
+    flex-wrap: wrap !important;
+    width: 100% !important;
+  }
+  .dash-hero-btn {
+    flex: 1 1 140px !important;
+    justify-content: center !important;
+  }
+  /* Nova status footer — desktop-only utility row (build version, tool
+     count, project pending count). Adds chrome cost on mobile without
+     surfacing anything actionable, hidden per user feedback 2026-04-30. */
+  .nova-status-footer {
+    display: none !important;
+  }
+  /* Project cards: single column */
+  .app-project-grid {
+    grid-template-columns: 1fr !important;
+  }
+  /* Top bar: tighter padding */
+  .app-topbar {
+    padding: 0 12px !important;
+    gap: 8px !important;
+  }
+  /* Search trigger: compact on mobile */
+  .search-trigger-btn {
+    width: auto !important;
+    padding: 6px 8px !important;
+  }
+  .search-trigger-text,
+  .search-trigger-kbd {
+    display: none !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────
+   App Mobile ≤ 480px (very small phones)
+───────────────────────────────────────────────────── */
+@media (max-width: 480px) {
+  /* Stats: 2 cols still OK, quick actions: 1 col */
+  .app-3col-grid {
+    grid-template-columns: 1fr;
+  }
+  /* Keep 2-col stats */
+  .app-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  /* 2col → 1col */
+  .app-2col-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Utility: hide on mobile ─────────────────────── */
+@media (max-width: 768px) {
+  .hide-mobile {
+    display: none !important;
+  }
+}
+
+/* ── Project grid (desktop default) ─────────────── */
+.app-project-grid {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+/* ── Search trigger (desktop default) ───────────── */
+.search-trigger-btn {
+  width: 220px;
+}
+
+/* ─────────────────────────────────────────────────────
+   Settings Layout
+───────────────────────────────────────────────────── */
+.settings-layout {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg);
+}
+
+/* Desktop sidebar */
+.settings-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  background-color: var(--card);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 20px 10px;
+}
+
+.settings-sidebar-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+  padding: 0 8px;
+  margin-bottom: 8px;
+}
+
+/* Desktop nav: vertical stack */
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  background-color: transparent;
+  color: var(--muted-fg);
+  transition: all 0.12s;
+  white-space: nowrap;
+}
+
+.settings-nav-link--active {
+  background-color: var(--muted);
+  color: var(--fg);
+}
+
+/* Sub-page body: responsive padding */
+.settings-page-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 28px 32px;
+}
+
+/* ─────────────────────────────────────────────────────
+   Settings Mobile ≤ 768px
+───────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  /* Layout becomes column: tab bar on top, content below */
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  /* Sidebar → horizontal scrollable tab strip */
+  .settings-sidebar {
+    width: 100%;
+    height: auto;
+    flex-shrink: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  /* Nav → horizontal row */
+  .settings-nav {
+    flex-direction: row;
+    gap: 0;
+    padding: 0 12px;
+  }
+
+  .settings-nav-link {
+    padding: 12px 14px;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .settings-nav-link--active {
+    background-color: transparent;
+    color: #FF7A00;
+    border-bottom-color: #FF7A00;
+  }
+
+  /* Sub-page body padding: tighter on mobile */
+  .settings-page-body {
+    padding: 16px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+   LANDING PAGE CSS — from planmysaas-landing
+   ═══════════════════════════════════════════════════════ */
+/* Landing CSS tokens loaded above ↑ */
+
+:root {
+  --orange: #FF7A00;
+  --dark-05: #0D0D0D;
+  --dark-10: #1A1A1A;
+  --dark-15: #262626;
+  --dark-20: #333333;
+  --muted-land: #6B6B6B;
+  --muted-light: #999999;
+  --bg-land: #EBEBEB;
+  --bg-white: #FFFFFF;
+  --border-land: #D8D8D8;
+  --border-light: #EEEEEE;
+}
+
+.container {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 26px;
+  border-radius: 999px;
+  background-color: var(--dark-05);
+  color: #fff;
+  font-family: 'Inter Tight', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: opacity 0.15s;
+}
+.btn-primary:hover { opacity: 0.85; }
+
+/* Legacy marketing ghost button. Scoped away from .btn-std (2026-10-02): this
+   rule is unlayered, so it beat the button standard's `.btn-std.btn-ghost`
+   inside @layer components and turned every GhostButton into this white pill. */
+.btn-ghost:not(.btn-std) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 26px;
+  border-radius: 999px;
+  background-color: var(--bg-white);
+  color: var(--dark-10);
+  font-family: 'Inter Tight', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--border-land);
+  transition: background 0.15s;
+}
+.btn-ghost:not(.btn-std):hover { background: #F5F5F5; }
+
+.section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-land);
+  background-color: var(--bg-white);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dark-15);
+  margin-bottom: 20px;
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-marquee { animation: marquee 35s linear infinite; }
+.animate-fade-up { animation: fadeUp 0.55s ease forwards; }
+
+/* ─────────────────────────────────────────────────────
+   Blog Article
+───────────────────────────────────────────────────── */
+.blog-article {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.blog-article h2 {
+  font-family: 'Inter Tight', sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #1A1A1A;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin-top: 56px;
+  margin-bottom: 20px;
+}
+
+.blog-article h3 {
+  font-family: 'Inter Tight', sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  color: #1A1A1A;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  margin-top: 40px;
+  margin-bottom: 16px;
+}
+
+.blog-article p {
+  font-family: 'Inter', sans-serif;
+  font-size: 17px;
+  line-height: 1.8;
+  color: #333;
+  margin-bottom: 20px;
+}
+
+.blog-article blockquote {
+  border-left: 3px solid #FF7A00;
+  padding: 4px 0 4px 20px;
+  margin: 28px 0;
+}
+
+.blog-article blockquote p {
+  font-size: 17px;
+  font-style: italic;
+  color: #555;
+  margin-bottom: 0;
+}
+
+.blog-article ul,
+.blog-article ol {
+  padding-left: 24px;
+  margin-bottom: 20px;
+}
+
+.blog-article li {
+  font-family: 'Inter', sans-serif;
+  font-size: 17px;
+  line-height: 1.8;
+  color: #333;
+  margin-bottom: 6px;
+}
+
+.blog-article hr {
+  border: none;
+  border-top: 1px solid #D8D8D8;
+  margin: 56px 0;
+}
+
+.blog-article strong {
+  font-weight: 700;
+  color: #1A1A1A;
+}
+
+.blog-svg-wrap {
+  margin: 40px 0;
+  background: #FFFFFF;
+  border: 1px solid #E4E4E4;
+  border-radius: 16px;
+  padding: 32px;
+  overflow: hidden;
+}
+
+.blog-svg-wrap svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.blog-cta-block {
+  background: #FFFFFF;
+  border: 1px solid #E4E4E4;
+  border-radius: 16px;
+  padding: 36px;
+  text-align: center;
+  margin: 48px 0;
+}
+
+.blog-cta-block h3 {
+  margin-top: 0;
+  font-size: 20px;
+}
+
+.blog-cta-block p {
+  font-size: 15px;
+  color: #666;
+  margin-bottom: 24px;
+}
+
+.blog-faq-item {
+  border-bottom: 1px solid #E4E4E4;
+  padding: 24px 0;
+}
+
+.blog-faq-item h3 {
+  margin-top: 0;
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+
+.blog-faq-item p {
+  font-size: 15px;
+  color: #555;
+  margin-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .blog-article h2 {
+    font-size: 22px;
+    margin-top: 40px;
+  }
+  .blog-article h3 {
+    font-size: 18px;
+    margin-top: 28px;
+  }
+  .blog-article p,
+  .blog-article li {
+    font-size: 15px;
+  }
+  .blog-svg-wrap {
+    padding: 16px;
+    margin: 28px 0;
+  }
+  .blog-cta-block {
+    padding: 24px 20px;
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Page motion
+   ───────────────────────────────────────────────────────────────────────────
+   One vocabulary for the whole marketing site, borrowed from HeroV3 so the
+   page reads as one thing: the same cubic-bezier(.2,.7,.2,1), the same short
+   upward travel. The hero animated on mount and everything below it was
+   static, which is why the page felt like a good hero bolted to a document.
+
+   Everything here is gated on [data-pm-motion], which a small client component
+   sets after hydration. Without JS — and in the first paint before it runs —
+   nothing is hidden, so the page is readable at rest and there is no flash of
+   missing content. A reveal that can strand content invisible is worse than no
+   reveal at all.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --pm-ease: cubic-bezier(.2, .7, .2, 1);
+  --pm-dur: 0.62s;
+}
+
+/* Reveal on scroll. Resting state is VISIBLE; the hidden state only exists
+   once JS has said it can run the animation. */
+[data-pm-motion] .pm-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+}
+[data-pm-motion] .pm-reveal.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--pm-dur) var(--pm-ease), transform var(--pm-dur) var(--pm-ease);
+}
+/* Stagger children of a revealed group — set --pm-i on each child. */
+[data-pm-motion] .pm-reveal.is-in > * {
+  animation: pm-rise var(--pm-dur) var(--pm-ease) both;
+  animation-delay: calc(var(--pm-i, 0) * 70ms);
+}
+@keyframes pm-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Card hover. Lift plus a border warm — no shadow bloom, which at this scale
+   reads as a template. */
+.pm-lift {
+  transition: transform 0.24s var(--pm-ease),
+              border-color 0.24s var(--pm-ease),
+              box-shadow 0.24s var(--pm-ease);
+}
+.pm-lift:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 122, 0, 0.42);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.09);
+}
+.pm-lift:focus-within {
+  border-color: rgba(255, 122, 0, 0.42);
+}
+
+/* Link underline that draws in from the left rather than appearing. */
+.pm-underline {
+  position: relative;
+  text-decoration: none;
+}
+.pm-underline::after {
+  content: "";
+  position: absolute;
+  left: 0; bottom: -2px;
+  width: 100%; height: 1.5px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.3s var(--pm-ease);
+}
+.pm-underline:hover::after,
+.pm-underline:focus-visible::after { transform: scaleX(1); }
+
+/* An arrow that leans forward when its row is hovered. */
+.pm-nudge { transition: transform 0.24s var(--pm-ease); }
+.pm-lift:hover .pm-nudge,
+a:hover > .pm-nudge,
+button:hover > .pm-nudge { transform: translateX(3px); }
+
+/* Text that arrives a word at a time. Used sparingly — one headline per page
+   at most, or it stops being an accent and becomes a tic. */
+[data-pm-motion] .pm-words > span {
+  display: inline-block;
+  animation: pm-rise 0.6s var(--pm-ease) both;
+  animation-delay: calc(var(--pm-w, 0) * 55ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-pm-motion] .pm-reveal,
+  [data-pm-motion] .pm-reveal.is-in,
+  [data-pm-motion] .pm-reveal.is-in > *,
+  [data-pm-motion] .pm-words > span {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .pm-lift, .pm-lift:hover, .pm-nudge, .pm-underline::after {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Button standard (2026-10-01) — ONE look for every action in the product:
+   the "Generate All" outline pill. Transparent fill, 1px brand border at
+   ~33%, brand text, soft brand tint + 1px lift on hover. Owner's rule: no
+   solid-filled buttons anywhere in the app; every button, wherever it sits,
+   matches this. Use <PrimaryButton>/<SecondaryButton>/<GhostButton>/
+   <DangerButton> (src/components/shared/buttons.tsx) or, for a raw element,
+   className="btn-std" (+ btn-secondary / btn-ghost / btn-danger, btn-md,
+   btn-block). `npm run check:frontend` fails on a solid-filled button.
+   ───────────────────────────────────────────────────────────────────────── */
+@layer components {
+  .btn-std {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 14px; border-radius: 999px;
+    background: transparent;
+    border: 1px solid rgba(255, 122, 0, 0.33);
+    color: #FF7A00;
+    font-family: inherit; font-size: 12px; font-weight: 600; letter-spacing: -0.005em;
+    line-height: 1.2; white-space: nowrap; text-decoration: none; cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease, opacity 0.18s ease;
+  }
+  .btn-std:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: rgba(255, 122, 0, 0.12);
+    border-color: rgba(255, 122, 0, 0.55);
+    transform: translateY(-1px);
+  }
+  .btn-std:active:not(:disabled):not([aria-disabled="true"]) {
+    background: rgba(255, 122, 0, 0.20);
+    transform: translateY(0);
+  }
+  .btn-std:focus-visible { outline: 2px solid rgba(255, 122, 0, 0.55); outline-offset: 2px; }
+  .btn-std:disabled, .btn-std[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+
+  .btn-std.btn-md { padding: 9px 18px; font-size: 13px; }
+  .btn-std.btn-block { display: flex; width: 100%; }
+
+  /* Secondary — neutral outline; reveals brand on hover. Back / View / Edit. */
+  .btn-std.btn-secondary { border-color: var(--border); color: var(--muted-fg); }
+  .btn-std.btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: rgba(255, 122, 0, 0.08); border-color: rgba(255, 122, 0, 0.32); color: #FF7A00;
+  }
+
+  /* Ghost — borderless, for Cancel and other quiet actions. */
+  .btn-std.btn-ghost { border-color: transparent; color: var(--fg-secondary, var(--muted-fg)); }
+  .btn-std.btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: rgba(255, 122, 0, 0.08); border-color: transparent; color: #FF7A00; transform: none;
+  }
+
+  /* Danger — same outline shape in red. Delete / Remove / Opt out. */
+  .btn-std.btn-danger { border-color: rgba(239, 68, 68, 0.40); color: #EF4444; }
+  .btn-std.btn-danger:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: rgba(239, 68, 68, 0.10); border-color: rgba(239, 68, 68, 0.60);
+  }
+  .btn-std.btn-danger:active:not(:disabled):not([aria-disabled="true"]) { background: rgba(239, 68, 68, 0.18); }
+  .btn-std.btn-danger:focus-visible { outline-color: rgba(239, 68, 68, 0.55); }
+}
+
+@keyframes btn-std-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Admin phone layer (2026-10-01). The admin's 57 pages are laid out with
+   inline styles — fixed multi-column grids, wide tables, side-by-side header
+   rows, fixed-width drawers — which overflow a phone. Rather than leaving
+   each page to remember a breakpoint, everything inside .admin-main (the
+   admin content area) follows these rules below 768px. Selectors match the
+   inline style attribute, which is how these pages declare their layout.
+   A page that needs something different sets its own @media rule.
+   ───────────────────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  /* Card / section grids reflow: two columns where they fit, else one.
+     Only these patterns — equal-width repeats and the common 2–3 column
+     splits. Grids with many mixed tracks are table rows (header and rows
+     share the template) and keep their columns. */
+  .admin-main [style*="grid-template-columns:1fr 1fr;"],
+  .admin-main [style$="grid-template-columns:1fr 1fr"],
+  .admin-main [style*="grid-template-columns: 1fr 1fr;"],
+  .admin-main [style$="grid-template-columns: 1fr 1fr"],
+  .admin-main [style*="grid-template-columns:1fr 1fr 1fr;"],
+  .admin-main [style$="grid-template-columns:1fr 1fr 1fr"],
+  .admin-main [style*="grid-template-columns: 1fr 1fr 1fr;"],
+  .admin-main [style$="grid-template-columns: 1fr 1fr 1fr"],
+  .admin-main [style*="grid-template-columns:2fr 1fr;"],
+  .admin-main [style$="grid-template-columns:2fr 1fr"],
+  .admin-main [style*="grid-template-columns: 2fr 1fr;"],
+  .admin-main [style$="grid-template-columns: 2fr 1fr"],
+  .admin-main [style*="grid-template-columns:1fr 2fr;"],
+  .admin-main [style$="grid-template-columns:1fr 2fr"],
+  .admin-main [style*="grid-template-columns: 1fr 2fr;"],
+  .admin-main [style$="grid-template-columns: 1fr 2fr"],
+  .admin-main [style*="grid-template-columns:1.5fr 1fr;"],
+  .admin-main [style$="grid-template-columns:1.5fr 1fr"],
+  .admin-main [style*="grid-template-columns: 1.5fr 1fr;"],
+  .admin-main [style$="grid-template-columns: 1.5fr 1fr"],
+  .admin-main [style*="grid-template-columns:1fr 1.5fr;"],
+  .admin-main [style$="grid-template-columns:1fr 1.5fr"],
+  .admin-main [style*="grid-template-columns: 1fr 1.5fr;"],
+  .admin-main [style$="grid-template-columns: 1fr 1.5fr"],
+  .admin-main [style*="repeat(2,"],
+  .admin-main [style*="repeat(3,"],
+  .admin-main [style*="repeat(4,"],
+  .admin-main [style*="repeat(5,"],
+  .admin-main [style*="repeat(6,"] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)) !important;
+  }
+  /* auto-fit / auto-fill grids with a 300px+ minimum don't fit a phone. */
+  .admin-main [style*="minmax(3"],
+  .admin-main [style*="minmax(4"],
+  .admin-main [style*="minmax(5"],
+  .admin-main [style*="minmax(6"],
+  .admin-main [style*="minmax(7"],
+  .admin-main [style*="minmax(8"],
+  .admin-main [style*="minmax(9"] {
+    grid-template-columns: 1fr !important;
+  }
+  /* Wide tables scroll sideways inside their card instead of the page. */
+  .admin-main table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .admin-main th { white-space: nowrap; }
+  /* Title-left / actions-right rows wrap instead of squeezing. */
+  .admin-main [style*="space-between"] { flex-wrap: wrap; row-gap: 10px; }
+  /* Drawers and panels never exceed the screen. */
+  .admin-main [style*="position:fixed"], .admin-main [style*="position: fixed"] { max-width: 100vw !important; }
+  .admin-main img, .admin-main video, .admin-main canvas, .admin-main svg { max-width: 100%; }
+  .admin-main pre, .admin-main code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .admin-main input, .admin-main select, .admin-main textarea { max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .admin-brand-name { display: none; }
+}
+
+/* Buttons inside the admin panel use the admin palette (dark or light,
+   independent of the app theme) for the neutral variants. :has() also covers
+   dialogs and drawers the admin renders into a portal outside .admin-shell. */
+html:has(.admin-shell) .btn-std.btn-secondary {
+  border-color: color-mix(in srgb, var(--admin-fg-tertiary) 70%, transparent);
+  color: var(--admin-fg-muted);
+}
+html:has(.admin-shell) .btn-std.btn-ghost { color: var(--admin-fg-subtle); }

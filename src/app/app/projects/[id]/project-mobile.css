@@ -1,0 +1,96 @@
+/*
+ * Project pages — phone layer (≤768px).
+ *
+ * Every project page is a height-locked flex chain: the project column, the
+ * page root (height:100%; overflow:hidden) and a scroller at the bottom
+ * (`flex:1; overflow-y:auto`, `height:100%; overflow-y:auto`,
+ * `flex:1; overflow:auto`, or the shared `.app-page-body` class). On a desktop
+ * that keeps the header and tabs in view. On a 390×844 phone it pinned the
+ * Featured banner, the page header and the tab bar — 160 to 420px — and left
+ * the content a letterbox to scroll in (measured 2026-10-02, mobile audit of
+ * all 39 project routes).
+ *
+ * Here the project column becomes the one vertical scroller, and only the
+ * containers that hold a page scroller are released (`:has()`), so ordinary
+ * cards keep their overflow:hidden — and their corner glows stay inside them.
+ * Each page scroller keeps scrolling SIDEWAYS, so a wide table or route list
+ * scrolls inside the page instead of being cut off at the column edge.
+ */
+
+@media (max-width: 768px) {
+  .pms-project-col {
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Height-locked ancestors of a page scroller grow with their content. */
+  .pms-project-col div:is([style*="overflow:hidden"], [style*="overflow: hidden"]):has(:is(
+    [style*="overflow-y:auto"][style*="flex:1"], [style*="overflow-y: auto"][style*="flex: 1"],
+    [style*="overflow-y:auto"][style*="height:100%"], [style*="overflow-y: auto"][style*="height: 100%"],
+    [style*="overflow:auto"][style*="flex:1"], [style*="overflow: auto"][style*="flex: 1"],
+    .app-page-body
+  )) {
+    height: auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Split panes — a side list beside the page scroller (tracker's phase board,
+     a section index) — stack: side panel first, then the page, full width. */
+  .pms-project-col div:has(> :is(
+    [style*="overflow-y:auto"][style*="flex:1"], [style*="overflow-y: auto"][style*="flex: 1"],
+    [style*="overflow-y:auto"][style*="height:100%"], [style*="overflow-y: auto"][style*="height: 100%"],
+    [style*="overflow:auto"][style*="flex:1"], [style*="overflow: auto"][style*="flex: 1"],
+    .app-page-body
+  )):not([style*="flex-direction:column"]):not([style*="flex-direction: column"]):not(.flex-col) {
+    flex-direction: column !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .pms-project-col div:has(> :is(
+    [style*="overflow-y:auto"][style*="flex:1"], [style*="overflow-y: auto"][style*="flex: 1"],
+    [style*="overflow-y:auto"][style*="height:100%"], [style*="overflow-y: auto"][style*="height: 100%"],
+    [style*="overflow:auto"][style*="flex:1"], [style*="overflow: auto"][style*="flex: 1"],
+    .app-page-body
+  )):not([style*="flex-direction:column"]):not([style*="flex-direction: column"]):not(.flex-col) > * {
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    flex: 0 0 auto !important;
+    border-right-width: 0 !important;
+  }
+
+  /* The page scroller: as tall as its content (the column scrolls), still
+     scrollable sideways for anything wider than the phone. */
+  .pms-project-col :is(
+    [style*="overflow-y:auto"][style*="flex:1"], [style*="overflow-y: auto"][style*="flex: 1"],
+    [style*="overflow-y:auto"][style*="height:100%"], [style*="overflow-y: auto"][style*="height: 100%"],
+    [style*="overflow:auto"][style*="flex:1"], [style*="overflow: auto"][style*="flex: 1"],
+    .app-page-body
+  ) {
+    height: auto !important;
+    max-height: none !important;
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+  }
+
+  /* Page header actions (Download, Delete, Version, Generate…) wrap onto a
+     second row instead of breaking each label over two lines. Two levels:
+     the header's action slot and the group a page puts inside it. */
+  .pms-project-col .page-header-root > div:last-child,
+  .pms-project-col .page-header-root > div:last-child > div {
+    flex-wrap: wrap !important;
+  }
+  .pms-project-col .page-header-root > div:last-child :is(button, a) {
+    white-space: nowrap;
+  }
+
+  /* Things that need a real height once their parent stops providing one. */
+  .pms-project-col .react-flow {
+    min-height: 70vh;
+  }
+}

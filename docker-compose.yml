@@ -1,0 +1,46 @@
+# PlanMySaaS Community Edition: app + Postgres (with pgvector).
+#
+#   cp .env.example .env      # fill in JWT_SECRET, AI_KEYS_ENC_KEY, an AI key
+#   docker compose up -d
+#   open http://localhost:3000
+#
+# Data lives in two named volumes: `db` (Postgres) and `uploads` (files).
+# Back both up. `docker compose down` keeps them; `down -v` deletes them.
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-planmysaas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-planmysaas}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: planmysaas-community:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-planmysaas}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-planmysaas}
+      STORAGE_DIR: /data/uploads
+      # The container always listens on 3000; PORT in .env picks the host port.
+      PORT: "3000"
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - uploads:/data
+
+volumes:
+  db:
+  uploads:

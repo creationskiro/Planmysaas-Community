@@ -1,0 +1,59 @@
+# What goes into the Docker build context. Kept tight so builds are fast,
+# secrets never reach an image layer, and nothing unused is copied.
+
+# ── Local build output ──
+node_modules
+.next
+.turbo
+dist
+build
+out
+
+# ── Secrets + env ──
+# Settings are passed at runtime (docker compose reads .env). Never bake them
+# into the image.
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+*.pem
+*.key
+*.crt
+
+# ── Version control ──
+.git
+.gitignore
+.gitattributes
+.github
+
+# ── IDE / OS ──
+.vscode
+.idea
+*.swp
+.DS_Store
+Thumbs.db
+
+# ── CI / test ──
+coverage
+.nyc_output
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+**/*.test.ts
+**/*.test.tsx
+**/__tests__/
+
+# ── Database dumps ──
+# Never ship a dump. Prisma migration files are re-included.
+*.sql
+!prisma/migrations/**/migration.sql
+*.sql.gz
+
+# ── Docs that are not needed at runtime ──
+*.md
+
+# ── Misc ──
+docker-compose.yml
+.dockerignore

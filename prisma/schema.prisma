@@ -1,0 +1,3443 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// USER & WORKSPACE
+// ─────────────────────────────────────────────
+
+model User {
+  id                            String    @id @default(cuid())
+  email                         String    @unique
+  name                          String?
+  avatarUrl                     String?
+  googleId                      String?   @unique
+  persona                       String? // role selected in onboarding
+  experience                    String? // experience level from onboarding
+  primaryUseCase                String? // primary use case from onboarding
+  onboardingDone                Boolean   @default(false)
+  passwordHash                  String?
+  emailVerified                 Boolean   @default(false)
+  verifyToken                   String?
+  verifyTokenExp                DateTime? // nullable for rows pre-migration; new rows always set
+  // Moderation flag, independent of emailVerified. Prior admin flow
+  // overloaded `emailVerified=false` as "suspended" which meant unsuspend
+  // restored a previously-unverified user to verified (data drift). Now
+  // suspend / unsuspend mutates this column only and login gates on it.
+  isSuspended                   Boolean   @default(false)
+  // Set by the admin "Force Password Reset" action. While true the account
+  // is locked out of EVERY sign-in path — password and Google alike — until
+  // the user completes /reset-password and chooses a new password, which
+  // clears the flag. Previously a forced reset only wrote a reset token: the
+  // user stayed signed in on their existing session and their old password
+  // kept working, so "force reset" did not actually force anything.
+  //
+  // Distinct from isSuspended: suspension is moderation and is lifted by an
+  // admin; this is a credential state the USER clears themselves by resetting.
+  mustResetPassword             Boolean   @default(false)
+  // Bumped on password-reset / change-password to invalidate every JWT
+  // issued before the bump. Stateless sessions + revocation on demand.
+  tokenVersion                  Int       @default(0)
+  resetToken                    String?
+  resetTokenExp                 DateTime?
+  referralCode                  String?   @unique // user's shareable referral code
+  referredBy                    String? // referral code used at signup
+  lastActiveAt                  DateTime? // last time user hit an authenticated API / loaded app shell
+  // Last time a non-signup creditLedger row was written for any workspace
+  // the user owns. Dashboard-loiterers who never generate anything still
+  // trigger the dormancy flow — `lastActiveAt` resets on mere page loads
+  // and hides true product disengagement.
+  lastCreditSpentAt             DateTime?
+  // Lifecycle nudge dedup flags. Each column is set the first time the
+  // corresponding cron emails the user and never reset (one-shot).
+  welcomeShownAt                DateTime? // in-app welcome modal acknowledged
+  nudge24hSentAt                DateTime? // "100 credits untouched after 24h"
+  inactive3dSentAt              DateTime? // dedup for 3-day dormancy nudge email
+  nudge7dSentAt                 DateTime? // 7-day social-proof nudge
+  nudge14dSentAt                DateTime? // 14-day last-chance nudge
+  dormantArchivedAt             DateTime? // soft-archive after 30d — stops product mail
+  onboardingAbandonSentAt       DateTime? // verified + onboardingDone=false for 24h
+  // In-app milestone toast ack columns — independent from the dedup
+  // columns on Workspace (*EmailSentAt) so a user who skips the email
+  // can still see the toast, and vice versa.
+  milestoneFirstResearchAckedAt DateTime?
+  milestoneFirstProjectAckedAt  DateTime?
+  createdAt                     DateTime  @default(now())
+  updatedAt                     DateTime  @updatedAt
+
+  // ── Account billing (2026-09-30) ─────────────────────────────────────────
+  // Credits, plan and subscription belong to the ACCOUNT, not a workspace:
+  // every workspace the user owns — and every project in it — draws on this
+  // one balance. Before this, each workspace carried its own balance and plan,
+  // so a Team customer who created a second workspace saw 0 credits and Free
+  // there. The Workspace columns of the same names are kept as a mirror of the
+  // owner's account (written in the same transaction by lib/billing/account.ts)
+  // until the ARCHITECTURE.md §9 soak ends; they are not a source of truth.
+  plan                   String    @default("free")
+  credits                Int       @default(100)
+  creditsResetAt         DateTime? // last PAID grant — see grantPaidCycle
+  creditsGrantedPlan     String?   // plan the current balance was bought at
+  lifetimeCredits        Int       @default(100)
+  lifetimeSpent          Int       @default(0)
+  creditsLowNotifiedAt   DateTime?
+  creditsZeroNotifiedAt  DateTime?
+  creditsIdleNotifiedAt  DateTime?
+  /// The unit `credits` is counted in: "fixed" (one CREDIT_COSTS credit) or
+  /// "metered" (1 credit = $0.01). An account still in "fixed" when the app
+  /// runs metered is converted once, under its row lock, by the first ledger
+  /// operation that touches it (lib/credits/convert.ts).
+  creditUnit             String    @default("fixed")
+  /// When this account's balance was consolidated from its workspaces.
+  billingMigratedAt      DateTime?
+  subscription           Subscription?
+
+  ownedWorkspaces         Workspace[]
+  memberships             WorkspaceMember[]
+  projectRoles            ProjectMember[]
+  auditLogs               AuditLog[]
+  notifications           Notification[]
+  sessions                Session[]
+  errorNotifications      ErrorUserNotification[]
+  documentSectionComments DocumentSectionComment[]
+  knownDevices            KnownDevice[]
+  apiKeys                 ApiKey[]
+  novaSessions            NovaSession[]
+  ideas                   Idea[]
+  blockedIps              BlockedIP[]
+
+  // Nova settings (spec §13 layer 2 — user preferences). Free-shape JSONB
+  // matching src/lib/nova/settings/types.ts NovaSettings interface.
+  // Resolver field-merges with workspace/project/session layers.
+  novaPreferences Json?
+
+  // ── Billing profile (for GST-compliant tax invoices) ─────────────────
+  // Moved here from Workspace on 2026-04-30 — invoices are issued to a
+  // person/entity, not "the workspace". Even with multi-member workspaces
+  // each user has their own tax profile. Tax invoice generation reads
+  // these via `workspace.owner.billingXxx`.
+  customerType           String     @default("individual") // "individual" | "business"
+  billingName            String? // company legal name when business
+  billingGstin           String? // 15-char GSTIN (business only)
+  billingAddress1        String?
+  billingAddress2        String?
+  billingCity            String?
+  billingState           String? // Indian state name; null for non-India
+  billingStateCode       String? // 2-digit state code
+  billingPincode         String?
+  billingCountry         String     @default("IN") // ISO code — "IN" | "US" | ...
+  /// Confirmed by the payment gateway, not guessed. Razorpay reports
+  /// `international: true` on every payment made with a non-Indian card, and
+  /// that fact was being discarded: a US customer kept the schema default of
+  /// "IN", was quoted rupees, charged on an INR plan, and had Indian GST
+  /// applied to a zero-rated export. null = never paid / unknown.
+  billingIsInternational Boolean?
+  novaFiles              NovaFile[]
+
+  // ── Sabha (autonomous AI company orchestration) ─────────────────────────
+  // Sabha tables live at the bottom of this file. Memberships array lets us
+  // list which Sabha companies a user belongs to (own + member roles both).
+}
+
+// One-time winback promo code issued to a specific user by the win-back
+// cron. The `code` is the human-facing string (e.g. "CB30-A7F9K2") and is
+// mirrored as a Stripe promotion_code with max_redemptions=1. When the
+// user redeems it at checkout, our Stripe webhook flips redeemedAt.
+
+// A lightweight fingerprint of a device the user has successfully logged in
+// from before. Used ONLY to decide whether to send a "new device login"
+// security email. The hash is a SHA-256 of `ip + userAgent` — coarse, but
+// enough to catch the common "someone logged in from a new city/browser"
+// signal without inventing a full device-trust system.
+model KnownDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  hash      String // sha256(ip + ua) — stored hashed to keep raw IP/UA out of DB
+  label     String? // human-readable summary (e.g. "Chrome · Mumbai, IN") shown on email
+  firstSeen DateTime @default(now())
+  lastSeen  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, hash])
+  @@index([userId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Workspace {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  logoUrl     String?
+  companyName String?
+  ownerId     String
+  // ── Credits + plan MOVED to the account (User) — 2026-09-30 ──────────────
+  // plan / credits / creditsResetAt / creditsGrantedPlan / lifetimeCredits /
+  // lifetimeSpent / credits{Low,Idle,Zero}NotifiedAt lived here, one balance
+  // per workspace. They are the ACCOUNT's now: every workspace the owner has
+  // draws on User.credits under User.plan. Read and change them only through
+  // lib/billing/account.ts and lib/credits/ledger.ts. (Breadcrumb per
+  // ARCHITECTURE.md §9.3 — the columns were dropped the same day at the
+  // owner's request, after the release that stopped reading them.)
+  mode        String    @default("solo")
+  trialEndsAt DateTime? // DEPRECATED — trial replaced by credits. Kept for legacy rows.
+
+  firstProjectEmailSentAt  DateTime? // dedup for the "first project completed" celebration email
+  // Dedup for the milestone email that fires after the very first research
+  // run completes in this workspace. Separate from firstProjectEmailSentAt
+  // because the two mails hit different points in the funnel.
+  firstResearchEmailSentAt DateTime?
+  featureUnlockEmailedPlan String? // last plan label we sent a "feature unlock" email for —
+  //   prevents re-sending on downgrade→re-upgrade to the same tier
+
+  // ── Billing profile MOVED to User (2026-04-30) ───────────────────────────
+  // Tax invoices are issued to a person/business entity. A user with multiple
+  // workspaces had to re-enter the same billing data per workspace, and a
+  // workspace with multiple members had no good answer for whose name went
+  // on the invoice. Now stored on User; the invoice generator reads
+  // workspace.owner.billingXxx. Old columns dropped in same migration.
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  // Soft-delete marker. When non-null the workspace is archived: hidden
+  // from admin lists, suspension-style user access blocked, but invoices
+  // + audit rows stay intact (GDPR 30-day grace + Indian GST 7y retention).
+  // A daily cron purges rows with deletedAt older than 30 days.
+  deletedAt DateTime?
+
+  // Nova settings (spec §13 layer 3 — workspace policy). Free-shape JSONB;
+  // see src/lib/nova/settings/types.ts NovaSettings. Carries workspace-only
+  // fields (mcpServers, allowedModels, dailyCreditCap, monthlyCreditCap)
+  // plus any defaults the admin wants to push to all members.
+  novaSettings Json?
+
+  // Nova v3 §3.2 user-defined hooks (P2.4). Array of UserHook rows
+  // {id, name, event, code, enabled, createdAt}. Code runs in a Node vm
+  // sandbox with whitelisted globals (no fetch / process / require). See
+  // src/lib/nova/hooks/sandbox.ts for the sandbox contract + helpers.
+  novaHooks Json?
+
+  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members          WorkspaceMember[]
+  projects         Project[]
+  subscription     Subscription?
+  creditLedger     CreditLedger[]
+
+  // Growth Engine
+  apiKeys           ApiKey[]
+
+  // Cold-outreach suite
+
+  // Idea validation (pre-Project) — see docs/idea-validation/01-DATA-MODEL.md
+  ideas Idea[]
+
+  // ── Calendar booking ────────────────────────────────────────────────
+  // Founder's appointment-booking link (Calendly / Cal.com / Google
+  // Calendar appointment URL / SavvyCal / etc.). When set, the AI Reply
+  // Assistant weaves it into responses to "interested" + "meeting_request"
+  // replies — drops 5-10 back-and-forth emails per booking.
+  // Detected platform (calendly|calcom|google|savvycal|other) — used
+  // to phrase the link mention naturally ("here's my Calendly" vs
+  // "grab a slot here").
+  outreachCalendarUrl      String?
+  outreachCalendarPlatform String?
+  novaFiles                NovaFile[]
+
+  // Sabha is project-scoped (not workspace-scoped) — see Project.sabha.
+  // Workspace ↔ Sabha relationships are derived through projects.
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        String   @default("editor")
+  joinedAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model Subscription {
+  id                    String    @id @default(cuid())
+  workspaceId           String    @unique
+  // Which gateway owns this subscription. "razorpay" (primary) or "stripe"
+  // (legacy / fallback). Defaults to razorpay for all new subscriptions.
+  gateway               String    @default("razorpay")
+  stripeCustomerId      String?   @unique
+  stripeSubId           String?   @unique
+  razorpayCustomerId    String?   @unique
+  razorpaySubId         String?   @unique
+  // Default "free" — anyone signing up gets the free tier. Paid tiers are
+  // only ever set explicitly by the checkout/verify/webhook flows after
+  // the customer actually pays. Previously this defaulted to "starter"
+  // which made every incomplete Subscription row masquerade as a paying
+  // $49 customer in /admin/subscriptions.
+  plan                  String    @default("free")
+  status                String    @default("active")
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean   @default(false)
+  // Billing cadence — drives the annual monthly-refill cron + the
+  // pre-renewal email cron's frequency. "monthly" charges every cycle,
+  // "annual" charges once a year and we refill credits monthly via cron.
+  billingInterval       String    @default("monthly") // "monthly" | "annual"
+  // Last time `resetMonthly()` actually fired for this subscription.
+  // Used by the annual monthly-refill cron — annual subs get one charge
+  // a year via Razorpay but monthly credit refills via this field.
+  lastRefillAt          DateTime?
+  // Snapshot of the saved payment method captured from the most recent
+  // successful charge — { type: "card"|"upi"|"netbanking"|"wallet",
+  // label?: "Card · Visa ····4242", last4?: "4242", network?: "Visa" }.
+  // Razorpay does NOT return last-4 in webhooks, so we store what we have
+  // (mostly the `method` type) and render that on the billing page.
+  paymentMethodSnapshot Json?
+  // Pre-renewal email dedup — set when the cron sends the 3-days-before
+  // notice. Cleared (or compared against currentPeriodEnd) when the
+  // cycle rolls so the next cycle can fire its own pre-renewal email.
+  preRenewalEmailedAt   DateTime?
+  // Win-back email dedup — each stage's email is sent at most once per
+  // subscription lifecycle. Cron at /api/cron/winback flips these flags.
+  winback7SentAt        DateTime?
+  winback14SentAt       DateTime?
+  winback30SentAt       DateTime?
+  // ── Dunning (past_due) ────────────────────────────────────────────────
+  // When the subscription entered past_due. This is the clock the whole
+  // dunning sequence and the cutoff are measured from — without it,
+  // past_due was a state with no end, granting paid access indefinitely to
+  // a customer whose payment never arrived.
+  pastDueSince          DateTime?
+  // One email per stage per past_due episode. Cleared when a payment
+  // succeeds, so a customer who fails and recovers twice gets the full
+  // sequence both times rather than silence the second time.
+  dunning1SentAt        DateTime?
+  dunning3SentAt        DateTime?
+  dunning7SentAt        DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  /// The account that pays. `workspaceId` is where it was bought from.
+  userId    String?   @unique
+  user      User?     @relation(fields: [userId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+// EmailEvent — per-recipient delivery + engagement timeline from the
+// mail provider (Resend). One row per webhook hit, so a single send
+// usually produces: sent → delivered → opened (× N) → clicked (× N).
+// The Resend webhook at /api/webhooks/email ingests these; admin
+// funnel widgets roll them up by category + day. Unlike FailedEmail
+// (which is our-side write failures), EmailEvent tracks everything
+// the mail provider reports post-send.
+
+// Sequential invoice numbering per Indian financial year (April–March).
+// Row key is the FY tag ("2025-26"), counter is monotonic. Required for
+// GST compliance — invoice numbers must be unique + sequential per FY.
+
+// ── Payment attempt ─────────────────────────────────────────────────────────
+// One row per checkout the user actually STARTS, written before the Razorpay
+// popup opens. This is the record the billing system was missing: without it
+// the only proof a payment existed was a Subscription row that appears *after*
+// activation succeeds — so a payment that was captured but never activated was
+// invisible to us, to the user, and to every reconcile job.
+//
+// Deliberately a separate table, NOT a "pending" Subscription row: pre-creating
+// Subscription rows polluted /admin/subscriptions with phantom paying customers
+// and poisoned the previousPlan lookup on activation (see the note in
+// api/billing/razorpay/checkout/route.ts). A PaymentAttempt has no such
+// side-effects — nothing reads it for entitlement.
+//
+// Lifecycle:
+//   started    → checkout row created, popup opening
+//   paid       → gateway confirmed money moved, activation not finished yet
+//   activated  → plan + credits applied (terminal, success)
+//   failed     → gateway reported the payment failed (terminal)
+//   abandoned  → user closed the popup without paying (terminal)
+//
+// A row sitting in `started`/`paid` for more than a few minutes is exactly the
+// payment failure seen in Sep 2026: money taken, nothing granted. The reconcile
+// cron sweeps for those and the thank-you screen polls this row so the user
+// sees "activating…" instead of a silent redirect.
+
+// ─────────────────────────────────────────────
+// PROJECT CORE
+// ─────────────────────────────────────────────
+
+model Project {
+  id              String  @id @default(cuid())
+  workspaceId     String
+  name            String
+  slug            String
+  description     String?
+  category        String?
+  projectType     String?
+  targetAudience  String?
+  businessModel   String?
+  targetPlatform  Json    @default("[]")
+  techStack       Json    @default("[]")
+  designDirection String?
+  // Project-level "founder's notes" that every Nova AI call prepends to
+  // its system prompt — analogous to Claude Code's CLAUDE.md. Lets the
+  // founder bake in durable context ("I build for Indian SMBs, never
+  // suggest Python, keep code examples Svelte-first") without re-typing
+  // it into every prompt. Stays loaded across research, architecture,
+  // features, decisions, prompt-pack, and exports.
+  founderNotes    String? @db.Text
+
+  // ─── White-label export controls ───────────────────────────────────────
+  // Freelancers + agencies using PMS to deliver client work need every
+  // downloadable artefact (PDF, markdown, share page) to look like THEIR
+  // deliverable — not ours. When `whiteLabel=true`:
+  //   · PDF author/creator/header strip "Plan My SaaS"
+  //   · Markdown footer strips the "Generated by …" signature
+  //   · Share page hides our logo
+  // `brandColor` overrides the default orange (#FF7A00) everywhere — header
+  // bar, accent text, divider. `brandCompanyName` appears in footer text
+  // in place of "Plan My SaaS" when set.
+  whiteLabel       Boolean @default(false)
+  brandColor       String?
+  brandCompanyName String?
+
+  status         String  @default("active")
+  currentVersion String?
+  shareEnabled   Boolean @default(false)
+  shareToken     String? @unique
+
+  // ─── Public marketing share (Build Confidence Score / "Premium Idea") ───
+  // Separate from shareEnabled/shareToken which expose full data via JSON
+  // for team review. publicSlug exposes a sanitized marketing page at
+  // /plan/[publicSlug] with a viral-friendly score + privacy controls.
+  publicSlug  String?   @unique // 12-char nanoid; null = never published
+  isPublic    Boolean   @default(false)
+  publishedAt DateTime?
+  // shareMode controls public page rendering:
+  //   "full"        — score + idea + market + roadmap + investor pitch (current default)
+  //   "score-only"  — Wordle mode: score + premium badge + 1-line tagline only
+  shareMode   String    @default("full")
+
+  // /featured directory opt-in. Only 80+ scored plans qualify; 90+ get the
+  // Premium Idea Certificate and top placement. Default-deny.
+  optInToFeatured Boolean   @default(false)
+  featuredAt      DateTime? // when admin/system added them to /featured
+  featuredOrder   Int? // manual sort weight (lower = higher placement)
+  firstPremiumAt  DateTime? // first time score crossed 90 — drives reward notif
+
+  // Build Confidence Score (recomputed when stages update)
+  bcsScore      Int?
+  bcsBreakdown  Json? // per-component scores 0-100
+  bcsStrengths  Json      @default("[]") // string[] top 3 strengths
+  bcsGaps       Json      @default("[]") // string[] top 3 gaps
+  bcsComputedAt DateTime?
+
+  // Privacy controls for public page (sane defaults: hide founder, hide
+  // ask amount, no Google indexing, hide IP-sensitive stages)
+  publicCodename   String? // override project.name on public page
+  hideFounderName  Boolean @default(true)
+  hiddenStages     Json    @default("[\"architecture\",\"features\",\"build-playbook\"]")
+  allowGoogleIndex Boolean @default(false)
+
+  // Investor mode — opt-in pitch view on public page
+  investorModeOn     Boolean @default(false)
+  investorAskAmount  String? // "$500K seed"
+  investorUseOfFunds String? @db.Text
+  investorTraction   String? @db.Text
+  founderBio         String? @db.Text
+  showAsk            Boolean @default(false)
+  showTeam           Boolean @default(false)
+  showTraction       Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace                 Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  idea                      ProjectIdea?
+  researchRuns              ResearchRun[]
+  analysisRuns              AnalysisRun[]
+  productDefinition         ProductDefinition?
+  architectureVersions      ArchitectureVersion[]
+  featureSpecVersions       FeatureSpecVersion[]
+  technicalDesignVersions   TechnicalDesignVersion[]
+  frontendBlueprintVersions FrontendBlueprintVersion[]
+  phasePlanVersions         PhasePlanVersion[]
+  promptPacks               PromptPack[]
+  documents                 Document[]
+  exportBundles             ExportBundle[]
+  buildEvents               BuildEvent[]
+  productVersions           ProductVersion[]
+  feedbackItems             FeedbackItem[]
+  bugReports                BugReport[]
+  suggestedImprovements     SuggestedImprovement[]
+  changeRequests            ChangeRequest[]
+  releasePlans              ReleasePlan[]
+  architectureDecisions     ArchitectureDecision[]
+  initiatives               Initiative[]
+  eventFlows                EventFlowDefinition[]
+  members                   ProjectMember[]
+  checklistItems            ChecklistItem[]
+  ideaSnapshots             IdeaSnapshot[]
+  shareEvents               ProjectShareEvent[]
+  novaSessions              NovaSession[]
+  novaTasks                 NovaTask[]
+  novaPendingChanges        NovaPendingChange[]
+
+  // Optional back-link to the Idea this project was promoted from. Nullable
+  // because legacy projects (created before the Idea system) have no source.
+  // See docs/idea-validation/06-PROJECT-HANDOFF.md.
+  fromIdea Idea? @relation("ProjectFromIdea")
+
+  /// Which route produced this project. This decides whether the in-project
+  /// Research, Analysis and Idea pages generate and appear at all.
+  ///
+  ///   "validated" — promoted from a completed Idea validation. The thirty
+  ///                 validation sections already answer what Research and
+  ///                 Analysis would ask, so those pages are hidden and their
+  ///                 endpoints refuse to run: re-deriving them would charge
+  ///                 the founder twice for the same answer.
+  ///   "direct"    — created without validation. Research, Analysis and the
+  ///                 in-project Idea page are the only place this project's
+  ///                 grounding can come from, so they are visible and billable.
+  ///   "legacy"    — predates the Idea system. Treated as "validated" for
+  ///                 visibility, because these projects were never wired to
+  ///                 the Research/Analysis flow and surfacing three empty
+  ///                 pages on them would be a regression, not a feature.
+  ///
+  /// Nullable `fromIdea` cannot carry this: it is null both for a deliberate
+  /// direct build and for the ten projects that predate the Idea system.
+  origin String @default("direct")
+
+  /// What the model understood from the founder's idea form and their attached
+  /// files, shown to them before anything is generated from it.
+  ///
+  /// Same contract as Idea.understanding, for the other way into a project.
+  /// A direct project's Research, Analysis and every blueprint stage descend
+  /// from one reading of the idea form; if that reading is wrong they are all
+  /// wrong in the same direction, and the founder pays 60 + 30 credits to find
+  /// out. Shape: `IdeaUnderstanding` in src/lib/idea-validation/understanding.ts.
+  understanding Json?
+
+  /// Set when the founder confirms the reading above. Cleared on every
+  /// regeneration, so a revision they have not seen cannot inherit approval.
+  understandingConfirmedAt DateTime?
+
+  /// How many times the reading has been generated for this record.
+  ///
+  /// Each generation re-reads every attached file, and a 293 KB PDF is ~343k
+  /// input tokens — about $1 a call. The endpoint is rate-limited per minute,
+  /// which bounds a burst but not a total: someone could sit on "read it
+  /// again" all day. This is the lifetime ceiling that closes that.
+  understandingRuns Int @default(0)
+
+  /// Tombstone. Set by `db.project.delete()`, which the soft-delete extension
+  /// rewrites to an UPDATE; reads through `db` filter it out automatically,
+  /// and /api/cron/purge-soft-deleted physically removes the row after 30 days.
+  ///
+  /// Project used to sit on HARD_DELETE_BLOCKED, so `delete()` threw and the
+  /// Delete button in project settings could never work — it hit a 500 that
+  /// the client never checked, so it reported success and changed nothing.
+  /// Blocking the destructive path without offering the recoverable one was
+  /// the actual gap; this is the recoverable one.
+  deletedAt DateTime?
+
+  // ── Validation context snapshot (Sprint 7 promotion handoff) ────────────
+  // Frozen JSON snapshot of the source Idea's validation findings at promote
+  // time, used by every downstream generator (Architecture, Features, Phases,
+  // Pricing, Outreach) to produce idea-grounded output instead of generic
+  // templates. Snapshot rather than live read so a later re-validation of
+  // the Idea doesn't silently change generator output. Shape:
+  //   { ideaId, promotedAt, verdict, verdictScore, summary,
+  //     personas[], jobsToBeDone[], primaryProblem, problemSeverity,
+  //     tam, sam, som, tamCagrPct,
+  //     competitors[], differentiators[], whitespace,
+  //     wtpOptimal, wtpRange, unitEcon: { cac, ltv, payback },
+  //     distribution: { primaryChannel, channels[] },
+  //     legalIndustries[], legalDisclaimers[],
+  //     experiments[], topRisks[], whyNow }
+  // Builder: src/lib/idea-validation/promotion-context.ts
+  // Readers: src/lib/ai/tasks/generate-architecture.ts, etc.
+  validationContextJson Json?
+
+  // Populated ONLY when promoted from a kind="upgrade" Idea. Carries the
+  // current-product snapshot (stack, top deps, positioning, tech-debt,
+  // recommended keep/deepen/drop/rebuild scope, upgrade verdict + risks)
+  // so downstream generators plan a v2/v3 of an EXISTING product instead of
+  // greenfield. Null for greenfield / manually-created projects.
+  // Builder: buildUpgradeContext() in src/lib/idea-validation/promotion-context.ts
+  upgradeContextJson Json?
+
+  // When the validation baseline (validationContextJson) was last built from
+  // the source Idea — set on promotion and every "Refresh baseline" re-sync.
+  // Compared against the idea's latest section completedAt to detect that the
+  // founder corrected validation AFTER this project snapshot, so the project
+  // can surface "baseline changed — refresh + regenerate docs". Null for
+  // legacy projects (fall back to createdAt/promotedAt).
+  baselineUpdatedAt DateTime?
+
+  // Upgrade Mode — connected providers (GitHub, Vercel, …) and the
+  // scan history that powers v2/v3 planning from real-app context.
+  providerConnections ProviderConnection[]
+  upgradeScanRuns     UpgradeScanRun[]
+
+  // Nova settings (spec §13 layer 4 — per-project overrides). Carries
+  // project-specific HITL policy + any other field a founder wants to
+  // pin only for THIS project.
+  novaSettings Json?
+
+  // Informal sources captured at wizard time — covers the founder who
+  // already has work in non-code tools (Notion docs, Figma mocks, Google
+  // Sheets schemas, n8n workflows). Populated as a structured array of
+  // { kind, url, content?, addedAt } objects so AI generators can
+  // reference them ("modify your existing Figma frame…", "extend the
+  // n8n workflow you already have…") instead of re-inventing the wheel.
+  // Schema kept loose (Json) so adding new source kinds is zero-migration.
+  // Renderer + reader live at /lib/informal-sources/.
+  informalSources Json?
+  novaFiles       NovaFile[]
+
+  // ── Sabha (autonomous AI operating team for THIS project) ───────────────
+  // Each project gets its own Sabha company — own mission, own agents, own
+  // budget, own KPIs. Lazy-created on first visit to the project's Sabha
+  // route. Cascade-deleted when the project is hard-deleted.
+
+  // ── Platform connection (deployed SaaS that Sabha manages) ──────────────
+  // Set once the user opts in to "let Sabha touch my live SaaS". Holds:
+  //   { siteUrl, apiUrl, repoUrl, provider (vercel|render|netlify|other),
+  //     secretRefs: { name → SabhaSecret.id }, scopes (read|read+write),
+  //     consentedAt, consentedByUserId, lastVerifiedAt }
+  // Credentials NEVER live here — only references to SabhaSecret rows.
+  // Schema kept loose (Json) so adding fields (e.g. CDN/DNS provider) is
+  // zero-migration. Validators in src/lib/sabha/platform-connection.ts.
+  connectedPlatform Json?
+
+  @@unique([workspaceId, slug])
+}
+
+// ─────────────────────────────────────────────
+// Public-share audit + investor inquiries
+// ─────────────────────────────────────────────
+
+model ProjectShareEvent {
+  id        String   @id @default(cuid())
+  projectId String
+  action    String // "publish" | "unpublish" | "view" | "investor_view"
+  ipHash    String? // SHA-256 hash of IP (privacy-preserving)
+  userAgent String?
+  referrer  String?
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([action, createdAt])
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String   @default("editor")
+  joinedAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+}
+
+// Idea version history — snapshot of a ProjectIdea at a point in time.
+// Written whenever the user applies a template, clears the form, or
+// explicitly triggers "Undo". Retained indefinitely; UI caps to last 20.
+model IdeaSnapshot {
+  id          String   @id @default(cuid())
+  projectId   String
+  label       String // e.g. "Before template: B2B SaaS", "Manual save", "Before clear"
+  data        Json // full ProjectIdea fields dump (excludes id + timestamps)
+  projectName String? // project name at snapshot time (auto-restores both)
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model ProjectIdea {
+  id                String   @id @default(cuid())
+  projectId         String   @unique
+  // Layer 1 — Required (high-signal)
+  oneLineSummary    String?  @db.Text
+  problemStatement  String?  @db.Text
+  targetAudience    String?  @db.Text
+  businessModel     String?  @db.Text
+  keyFeatures       Json     @default("[]")
+  founderRules      String?  @db.Text
+  // Layer 2 — Optional (better planning)
+  productGoal       String?  @db.Text
+  mainUserAction    String?
+  geoMarket         String?
+  constraints       String?  @db.Text
+  designDirection   String?  @db.Text
+  // Layer 3 — Advanced
+  advancedFeatures  Json     @default("[]")
+  userRoles         String?  @db.Text
+  integrations      String?  @db.Text
+  competitors       String?  @db.Text
+  existingAssets    String?  @db.Text
+  successCriteria   String?  @db.Text
+  antiGoals         String?  @db.Text
+  notes             String?  @db.Text
+  // Legacy / System
+  productCategory   String?
+  targetPlatform    Json     @default("[]")
+  techPrefs         String?  @db.Text
+  references        Json     @default("[]")
+  completenessScore Int      @default(0)
+  ideaSummary       String?  @db.Text
+  /// The founder's build decisions a validation does not answer: team,
+  /// budget, timeline, launch date, languages, currency, sign-in methods,
+  /// existing brand (lib/project-brief/brief.ts). Read by every blueprint
+  /// stage through the spine's PROJECT BRIEF block.
+  brief             Json     @default("{}")
+  updatedAt         DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model BuildEvent {
+  id        String   @id @default(cuid())
+  projectId String
+  type      String
+  status    String   @default("success")
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// RESEARCH ENGINE
+// ─────────────────────────────────────────────
+
+model ResearchRun {
+  id               String    @id @default(cuid())
+  projectId        String
+  status           String    @default("pending")
+  depth            String    @default("standard")
+  sources          Json      @default("[]")
+  maxResults       Int       @default(50)
+  providerId       String?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  errorMessage     String?
+  deepResearchJson Json? // stores all 60-topic deep research output (6 categories A-F)
+  createdAt        DateTime  @default(now())
+
+  project           Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceItems       ResearchSourceItem[]
+  clusters          ProblemCluster[]
+  competitors       Competitor[]
+  gaps              FeatureGap[]
+  insights          ResearchInsight[]
+  suggestedFeatures SuggestedFeature[]
+  suggestedModules  SuggestedModule[]
+}
+
+model ResearchSourceItem {
+  id            String   @id @default(cuid())
+  researchRunId String
+  source        String
+  url           String?  @db.Text
+  title         String?
+  content       String?  @db.Text
+  sentiment     String?
+  relevance     Float?
+  createdAt     DateTime @default(now())
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+}
+
+model ProblemCluster {
+  id            String   @id @default(cuid())
+  researchRunId String
+  theme         String
+  frequency     Int
+  severity      String?
+  examples      Json     @default("[]")
+  createdAt     DateTime @default(now())
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+}
+
+model Competitor {
+  id               String  @id @default(cuid())
+  researchRunId    String
+  name             String
+  url              String?
+  description      String?
+  strengths        Json    @default("[]")
+  weaknesses       Json    @default("[]")
+  opportunityScore Float?
+
+  // ── Premium upgrade (2026-04-25) — strength scoring + landscape map.
+  /// 0-100 derived score from funding × age × employees × traffic. NULL when ungraded.
+  strength Float?
+  /// Strict bucket: "leader" | "challenger" | "niche" | "emerging".
+  position String?
+  /// Tier vs. our project: "direct" | "adjacent" | "substitute" | "manual".
+  /// Was previously encoded in description; now first-class for filter + chart.
+  tier     String?
+
+  // ── Signal columns — feed strength score + landscape axes ──────────
+  foundedYear        Int?
+  fundingStage       String? // bootstrapped | seed | series-a | series-b | series-c+ | public | acquired
+  estimatedEmployees Int?
+  estimatedTraffic   Int? // monthly visitors (rough estimate)
+
+  // ── Recursive discovery provenance ─────────────────────────────────
+  /// "primary-search" | "expanded-from:<canonicalName>" | "manual".
+  discoveredVia      String?
+  /// Soft-link (no FK) to the competitor row that triggered the expansion
+  /// — keeps orphan survivable across research-run lifecycles.
+  parentCompetitorId String?
+
+  createdAt DateTime @default(now())
+
+  researchRun ResearchRun         @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  features    CompetitorFeature[]
+
+  @@index([researchRunId, position])
+  @@index([researchRunId, strength(sort: Desc)])
+  @@index([parentCompetitorId])
+}
+
+model CompetitorFeature {
+  id           String  @id @default(cuid())
+  competitorId String
+  name         String
+  present      Boolean @default(true)
+
+  competitor Competitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+}
+
+model FeatureGap {
+  id            String  @id @default(cuid())
+  researchRunId String
+  feature       String
+  opportunity   String?
+  priority      String?
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+}
+
+model ResearchInsight {
+  id            String  @id @default(cuid())
+  researchRunId String
+  category      String
+  insight       String
+  reasoning     String?
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+}
+
+model SuggestedFeature {
+  id            String  @id @default(cuid())
+  researchRunId String
+  name          String
+  rationale     String?
+  priority      String?
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+}
+
+model SuggestedModule {
+  id            String  @id @default(cuid())
+  researchRunId String
+  name          String
+  rationale     String?
+
+  researchRun ResearchRun @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// ARCHITECTURE DECISION RECORDS (ADR)
+// ─────────────────────────────────────────────
+
+model ArchitectureDecision {
+  id           String   @id @default(cuid())
+  projectId    String
+  title        String
+  status       String   @default("proposed")
+  context      String?
+  decision     String?
+  rationale    String?
+  consequences String?
+  alternatives String?
+  tags         Json     @default("[]")
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// AGILE SCOPE — INITIATIVE HIERARCHY
+// ─────────────────────────────────────────────
+
+model Initiative {
+  id          String   @id @default(cuid())
+  projectId   String
+  title       String
+  description String?
+  goal        String?
+  epics       Json     @default("[]")
+  status      String   @default("planned")
+  priority    String   @default("medium")
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// EVENT STORMING / WORKFLOW MAPS
+// ─────────────────────────────────────────────
+
+model EventFlowDefinition {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  domain      String?
+  trigger     String?
+  actions     Json?
+  states      Json?
+  automations Json?
+  notes       String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+
+model AnalysisRun {
+  id           String    @id @default(cuid())
+  projectId    String
+  status       String    @default("pending")
+  providerId   String?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model ProductDefinition {
+  id               String   @id @default(cuid())
+  projectId        String   @unique
+  vision           String?
+  valueProposition String?
+  userRoles        Json?
+  adminRoles       Json?
+  coreModules      Json?
+  advancedModules  Json?
+  successMetrics   Json?
+  nonGoals         Json?
+  differentiators  Json?
+  /// The scope decisions every later stage is bound by (src/lib/blueprint/spine.ts).
+  /// coreModules ARE the MVP; advancedModules are what was deliberately deferred.
+  /// pricingTiers is the canonical plan list — tech design, frontend and docs
+  /// must use these names, never invent their own.
+  missionStatement  String?  @db.Text
+  monetizationNotes String?  @db.Text
+  pricingTiers      Json?
+  scalabilityNotes  String?  @db.Text
+  updatedAt        DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// ARCHITECTURE
+// ─────────────────────────────────────────────
+
+model ArchitectureVersion {
+  id         String   @id @default(cuid())
+  projectId  String
+  versionTag String   @default("v1")
+  status     String   @default("draft")
+  /// Version-level architecture decisions: summary, techStack, securityBoundaries,
+  /// workerTopology, cacheStrategy, infraStack, integrationMap. Were generated and
+  /// thrown away, so tech design re-guessed the stack.
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  project Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  nodes   ArchitectureNode[]
+  edges   ArchitectureEdge[]
+  locks   ArchitectureLock[]
+}
+
+model ArchitectureNode {
+  id                    String  @id @default(cuid())
+  architectureVersionId String
+  label                 String
+  type                  String
+  description           String?
+  parentId              String?
+  meta                  Json?
+  order                 Int     @default(0)
+
+  architectureVersion ArchitectureVersion @relation(fields: [architectureVersionId], references: [id], onDelete: Cascade)
+}
+
+model ArchitectureEdge {
+  id                    String  @id @default(cuid())
+  architectureVersionId String
+  fromNodeId            String
+  toNodeId              String
+  label                 String?
+
+  architectureVersion ArchitectureVersion @relation(fields: [architectureVersionId], references: [id], onDelete: Cascade)
+}
+
+model ArchitectureLock {
+  id                    String   @id @default(cuid())
+  architectureVersionId String
+  nodeId                String
+  lockedBy              String
+  lockedAt              DateTime @default(now())
+  reason                String?
+
+  architectureVersion ArchitectureVersion @relation(fields: [architectureVersionId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// FEATURE SPECS
+// ─────────────────────────────────────────────
+
+model FeatureSpecVersion {
+  id         String   @id @default(cuid())
+  projectId  String
+  versionTag String   @default("v1")
+  status     String   @default("draft")
+  createdAt  DateTime @default(now())
+
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  specs   FeatureSpec[]
+}
+
+model FeatureSpec {
+  id                   String  @id @default(cuid())
+  featureSpecVersionId String
+  title                String
+  purpose              String?
+  actor                String?
+  workflow             String?
+  inputs               Json?
+  outputs              Json?
+  validations          Json?
+  rules                Json?
+  states               Json?
+  edgeCases            Json?
+  adminControls        Json?
+  analyticsEvents      Json?
+  permissions          Json?
+  module               String?
+  /// critical | high | medium | low
+  priority             String?
+  /// mvp | later — "later" ships in a later release of the complete product (legacy rows: "deferred").
+  scope                String?
+  acceptanceCriteria   Json?
+  /// Ids of the third-party service obligations this spec satisfies
+  /// (ServiceDocDigest.obligations[].id, e.g. "google-signin/account-deletion").
+  serviceObligations   Json?
+  order                Int     @default(0)
+
+  featureSpecVersion FeatureSpecVersion @relation(fields: [featureSpecVersionId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// TECHNICAL DESIGN
+// ─────────────────────────────────────────────
+
+model TechnicalDesignVersion {
+  id         String   @id @default(cuid())
+  projectId  String
+  versionTag String   @default("v1")
+  status     String   @default("draft")
+  createdAt  DateTime @default(now())
+
+  project    Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dataModels DataModelDefinition[]
+  services   ServiceDefinition[]
+  apiGroups  ApiGroup[]
+  jobs       BackgroundJobDefinition[]
+}
+
+model DataModelDefinition {
+  id                       String  @id @default(cuid())
+  technicalDesignVersionId String
+  name                     String
+  fields                   Json?
+  relations                Json?
+  indexes                  Json?
+  notes                    String?
+
+  technicalDesignVersion TechnicalDesignVersion @relation(fields: [technicalDesignVersionId], references: [id], onDelete: Cascade)
+}
+
+model ServiceDefinition {
+  id                       String  @id @default(cuid())
+  technicalDesignVersionId String
+  name                     String
+  responsibility           String?
+  dependencies             Json    @default("[]")
+
+  technicalDesignVersion TechnicalDesignVersion @relation(fields: [technicalDesignVersionId], references: [id], onDelete: Cascade)
+}
+
+model ApiGroup {
+  id                       String  @id @default(cuid())
+  technicalDesignVersionId String
+  name                     String
+  description              String?
+
+  technicalDesignVersion TechnicalDesignVersion @relation(fields: [technicalDesignVersionId], references: [id], onDelete: Cascade)
+  endpoints              ApiEndpoint[]
+}
+
+model ApiEndpoint {
+  id          String  @id @default(cuid())
+  apiGroupId  String
+  method      String
+  path        String
+  description String?
+  auth        Boolean @default(true)
+  roles       Json    @default("[]")
+
+  apiGroup ApiGroup @relation(fields: [apiGroupId], references: [id], onDelete: Cascade)
+}
+
+model BackgroundJobDefinition {
+  id                       String  @id @default(cuid())
+  technicalDesignVersionId String
+  name                     String
+  trigger                  String?
+  description              String?
+  retries                  Int     @default(3)
+
+  technicalDesignVersion TechnicalDesignVersion @relation(fields: [technicalDesignVersionId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// FRONTEND BLUEPRINT
+// ─────────────────────────────────────────────
+
+model FrontendBlueprintVersion {
+  id         String   @id @default(cuid())
+  projectId  String
+  versionTag String   @default("v1")
+  status     String   @default("draft")
+  createdAt  DateTime @default(now())
+
+  project Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  routes  RouteDefinition[]
+  pages   PageSpec[]
+}
+
+model RouteDefinition {
+  id                         String  @id @default(cuid())
+  frontendBlueprintVersionId String
+  path                       String
+  label                      String
+  layout                     String?
+  auth                       Boolean @default(true)
+  roles                      Json    @default("[]")
+
+  frontendBlueprintVersion FrontendBlueprintVersion @relation(fields: [frontendBlueprintVersionId], references: [id], onDelete: Cascade)
+}
+
+model PageSpec {
+  id                         String  @id @default(cuid())
+  frontendBlueprintVersionId String
+  name                       String
+  route                      String?
+  purpose                    String?
+  layout                     String?
+  components                 Json?
+  dataNeeds                  Json?
+  notes                      String?
+  wireframe                  Json?
+
+  frontendBlueprintVersion FrontendBlueprintVersion @relation(fields: [frontendBlueprintVersionId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// PHASE PLANNING
+// ─────────────────────────────────────────────
+
+model PhasePlanVersion {
+  id         String   @id @default(cuid())
+  projectId  String
+  versionTag String   @default("v1")
+  status     String   @default("draft")
+  createdAt  DateTime @default(now())
+
+  project Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phases  DevelopmentPhase[]
+}
+
+model DevelopmentPhase {
+  id                 String  @id @default(cuid())
+  phasePlanVersionId String
+  phaseNumber        Int
+  name               String
+  description        String?
+  milestones         Json?
+  dependencies       Json?
+  risks              Json?
+  definitionOfDone   Json?
+  estimatedWeeks     Int?
+  /// Exact FeatureSpec titles this phase delivers.
+  featureRefs        Json?
+  /// Exact ArchitectureNode labels this phase builds.
+  moduleRefs         Json?
+
+  phasePlanVersion PhasePlanVersion @relation(fields: [phasePlanVersionId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// PROMPTS & DOCS
+// ─────────────────────────────────────────────
+
+model PromptPack {
+  id           String   @id @default(cuid())
+  projectId    String
+  versionTag   String   @default("v1")
+  label        String?
+  /// "draft" (created, generation in flight) | "active" (has items) |
+  /// "error" (generation failed — see errorMessage).
+  status       String   @default("draft")
+  /// Why the generation failed, in words the founder can act on.
+  ///
+  /// Without this a failed pack was indistinguishable from one still being
+  /// written: the UI showed "Draft · 0 prompts" either way, so the only
+  /// feedback a failure produced was silence. One project accumulated seven
+  /// dead versions that way before anyone could see that six had failed and
+  /// one was stuck.
+  errorMessage String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  project Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items   PromptPackItem[]
+}
+
+model PromptPackItem {
+  id           String @id @default(cuid())
+  promptPackId String
+  category     String
+  label        String
+  content      String @db.Text
+  order        Int    @default(0)
+
+  promptPack PromptPack @relation(fields: [promptPackId], references: [id], onDelete: Cascade)
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  projectId  String
+  type       String
+  title      String
+  versionTag String   @default("v1")
+  status     String   @default("draft")
+  createdAt  DateTime @default(now())
+
+  // When this doc is a polished version of another, parentId points to the
+  // source. Lets the UI render a side-by-side diff of Polish changes.
+  parentId String?
+  parent   Document?  @relation("DocumentRevision", fields: [parentId], references: [id], onDelete: SetNull)
+  children Document[] @relation("DocumentRevision")
+
+  // User rating: -1 (thumbs down) / 0 or null (none) / 1 (thumbs up).
+  // Feeds into prompt auto-tuning + user-visible quality signal.
+  rating     Int?
+  ratedAt    DateTime?
+  ratingNote String?
+
+  project  Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sections DocumentSection[]
+}
+
+model DocumentSection {
+  id         String   @id @default(cuid())
+  documentId String
+  title      String
+  content    String   @db.Text
+  order      Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  document Document                 @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  comments DocumentSectionComment[]
+}
+
+model DocumentSectionComment {
+  id        String   @id @default(cuid())
+  sectionId String
+  userId    String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  section DocumentSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, createdAt])
+  @@index([userId])
+}
+
+model ExportBundle {
+  id        String   @id @default(cuid())
+  projectId String
+  type      String
+  format    String   @default("zip")
+  fileUrl   String?
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// VERSION EVOLUTION
+// ─────────────────────────────────────────────
+
+model ProductVersion {
+  id              String    @id @default(cuid())
+  projectId       String
+  tag             String
+  type            String    @default("minor")
+  status          String    @default("draft")
+  parentVersionId String?
+  goal            String?
+  snapshot        Json? // artifact counts at time of version creation
+  createdAt       DateTime  @default(now())
+  lockedAt        DateTime?
+
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  releasePlan    ReleasePlan?
+  changeRequests ChangeRequest[]
+}
+
+model FeedbackItem {
+  id                  String   @id @default(cuid())
+  projectId           String
+  title               String
+  description         String?
+  source              String?
+  category            String?
+  sentiment           String?
+  priority            String?
+  authorName          String?
+  authorEmail         String?
+  status              String   @default("open")
+  linkedImprovementId String?
+  createdAt           DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model BugReport {
+  id                String   @id @default(cuid())
+  projectId         String
+  title             String
+  description       String?
+  severity          String?
+  priority          String?
+  module            String?
+  discoveredVersion String?
+  targetFixVersion  String?
+  reproductionNotes String?
+  workaroundNotes   String?
+  status            String   @default("open")
+  createdAt         DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model SuggestedImprovement {
+  id                    String   @id @default(cuid())
+  projectId             String
+  category              String?
+  title                 String
+  description           String?
+  rationale             String?
+  source                String?
+  priority              String?
+  status                String   @default("open")
+  linkedFeedbackId      String?
+  linkedChangeRequestId String?
+  createdAt             DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model ChangeRequest {
+  id                  String   @id @default(cuid())
+  projectId           String
+  productVersionId    String?
+  type                String
+  title               String
+  description         String?
+  rationale           String?
+  status              String   @default("proposed")
+  priority            String?
+  estimatedEffort     String?
+  affectedModules     Json     @default("[]")
+  linkedBugId         String?
+  linkedImprovementId String?
+  linkedFeedbackId    String?
+  createdAt           DateTime @default(now())
+
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  productVersion ProductVersion? @relation(fields: [productVersionId], references: [id])
+}
+
+model ReleasePlan {
+  id                  String   @id @default(cuid())
+  projectId           String
+  productVersionId    String   @unique
+  title               String?
+  status              String   @default("complete")
+  goal                String?
+  objective           String?
+  includedChanges     Json?
+  excludedChanges     Json?
+  riskAreas           Json?
+  implementationNotes String?
+  releaseWindow       String?
+  goLiveChecklist     Json?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  productVersion ProductVersion @relation(fields: [productVersionId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// SYSTEM
+// ─────────────────────────────────────────────
+
+/// Database-backed rate limiting & account lockout (survives serverless cold starts)
+model RateLimitEntry {
+  key             String    @id // e.g. "login:1.2.3.4" or "lockout:user@email.com"
+  count           Int       @default(0) // request count in current window
+  attempts        Int       @default(0) // failed login attempts (for lockout)
+  windowExpiresAt DateTime? // when the rate limit window resets
+  lockedUntil     DateTime? // account lockout expiry
+  lastAttemptAt   DateTime? // timestamp of last failed attempt
+  updatedAt       DateTime  @updatedAt
+
+  @@index([windowExpiresAt])
+  @@index([lockedUntil])
+}
+
+/// Security: Admin IP blocks to prevent abusive users and malicious traffic
+model BlockedIP {
+  id        String    @id @default(cuid())
+  ip        String    @unique
+  reason    String?
+  blockedBy String?   // Admin email or ID who blocked it
+  userId    String?   // Linked user account if blocked from user profile
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  blockedAt DateTime  @default(now())
+  expiresAt DateTime? // null = permanent
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([ip, isActive])
+  @@index([userId])
+}
+
+model FeatureFlag {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  enabled          Boolean  @default(false)
+  scope            String   @default("global")
+  description      String?
+  rolloutPercent   Int? // 0-100 for gradual rollout
+  targetWorkspaces Json? // ["ws_id1", "ws_id2"]
+  targetPlans      Json? // ["pro", "studio"]
+  updatedAt        DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  // The end user who acted. Null for staff and system actions.
+  userId     String?
+  // The staff member (AdminUser) who acted. Staff ids are not User ids —
+  // writing one into userId violates AuditLog_userId_fkey, which is how the
+  // admin audit trail went missing (2026-09-30).
+  adminUserId String?
+  action     String
+  entityType String?
+  entityId   String?
+  meta       Json?
+  // SOC2 / regulatory signals. All nullable so pre-migration rows stay
+  // intact. New writes go through `withAudit()` in src/lib/audit.ts which
+  // fills these + the diff fields below.
+  ipAddress  String?
+  userAgent  String?
+  // Before/after diff — e.g. `before: { plan: "starter" }` vs
+  // `after: { plan: "pro" }`. Stored as Json so any entity's shape works.
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([action, createdAt(sort: Desc)])
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([adminUserId, createdAt(sort: Desc)])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String?
+  read      Boolean  @default(false)
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Superadmin-managed key/value config (e.g. SMTP settings)
+
+/// Failed email log — stored when all SMTP providers fail
+
+// ── EmailLog — comprehensive per-send audit trail ────────────────────────────
+//
+// Added 2026-06-02. Before this column the only persisted email signal was
+// FailedEmail (records only when delivery itself failed). Successful sends
+// only hit console.log — the founder could not query "did user X get
+// email Y at time Z?" without grepping production logs.
+//
+// EmailLog records EVERY send attempt — sent + failed — so /admin/email-logs
+// can answer per-user + per-template + per-day delivery questions in one
+// query. FailedEmail stays as the actionable manual-retry queue (subset of
+// EmailLog rows where status="failed" + resolved=false).
+//
+// Retention: 90 days. A scheduled cron at /api/cron/email-log-purge prunes
+// rows older than that to keep the table bounded.
+
+// ─── Email Marketing ──────────────────────────────────────────────────────────
+
+// ─── Email Inbox ──────────────────────────────────────────────────────────────
+
+// ─── Email Templates ──────────────────────────────────────────────────────────
+
+// ─── Subscriber Tags ──────────────────────────────────────────────────────────
+
+// ─── Click Tracking ───────────────────────────────────────────────────────────
+
+// ─── Blacklist ────────────────────────────────────────────────────────────────
+
+// ─── Inbox extras ─────────────────────────────────────────────────────────────
+
+// ─── Premium Support Tickets ───────────────────────────────────────────────────
+
+// ─── Admin Multi-Email Setup ───────────────────────────────────────────────────
+
+// ─── Admin Staff Management ───────────────────────────────────────────────────
+
+// Device-bound PIN for the HQ PWA. A phone is enrolled ONCE via the full
+// hardened /admin/login (email+password+OTP); after that a short PIN unlocks
+// the app on THAT device. Two factors: the signed `hq_device` cookie (the
+// enrolled phone) + the PIN. Neither alone grants access. bcrypt-hashed PIN,
+// lockout after repeated failures.
+
+// ── Fine-grained per-resource permissions (overrides role defaults) ──────────
+
+// ── Staff invite (email link → accept → create account) ──────────────────────
+
+// ─── Admin Notes (internal notes about customers) ─────────────────────────────
+
+// ─── Platform Announcements ───────────────────────────────────────────────────
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── GROWTH: REFERRAL SYSTEM ───────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Singleton config — one row, id = 'singleton'
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── GROWTH: AFFILIATE SYSTEM ──────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── GROWTH: EMAIL SEQUENCES (DRIP CAMPAIGNS) ──────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ─── Growth Engine ────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// IDEA VOTES (public marketing)
+// ─────────────────────────────────────────────
+
+model IdeaVote {
+  id        String   @id @default(cuid())
+  dirSlug   String // e.g., "real-estate-saas-ideas"
+  ideaSlug  String // e.g., "ai-property-valuation-tool"
+  voterId   String // cookie-based UUID for dedup
+  createdAt DateTime @default(now())
+
+  @@unique([dirSlug, ideaSlug, voterId])
+  @@index([dirSlug])
+  @@index([dirSlug, ideaSlug])
+}
+
+// Raw AI-provider usage log — tracks real token consumption per action.
+// Kept separate from CreditLedger because it records technical cost, not
+// the user-facing credit movement.
+model CreditUsage {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  provider  String // "anthropic" | "openai" | "skill"
+  tokensIn  Int      @default(0)
+  tokensOut Int      @default(0)
+  costCents Int      @default(0)
+  source    String // "builder-chat" | "autopilot" | "pipeline"
+  createdAt DateTime @default(now())
+
+  @@index([projectId])
+  @@index([userId, createdAt])
+}
+
+// User-facing credit ledger — every charge, refund, signup bonus, referral
+// reward, plan reset, and top-up lands as an immutable row. Used to
+// reconstruct balance history, power the billing page, and drive the
+// future admin "grant credits" action.
+model CreditLedger {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  delta        Int // positive = credit, negative = charge
+  balanceAfter Int // running balance snapshot at write time
+  reason       String // "signup" | "plan_reset" | "top_up" | "referral" | "admin_grant"
+  // | "refund" | "charge:<action>"   (e.g. "charge:architecture")
+  projectId    String? // optional — most charges are scoped to a project
+  userId       String? // who triggered the event (null for system events)
+  note         String? // human-readable context ("Pro plan renewal", "Referral #abc123")
+  /// The account (User) whose balance moved. `workspaceId` is where it happened.
+  accountId    String?
+  /// The metered run this charge paid for (lib/ai/usage-context.ts) — joins a
+  /// charge to the model calls behind it (AiUsageEvent.runId).
+  runId        String?
+  createdAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([accountId, createdAt])
+  @@index([runId])
+}
+
+// ─────────────────────────────────────────────
+// PROMO CODES (billing-system rebuild Phase 3.3)
+// ─────────────────────────────────────────────
+// Percent-off only (v1) — currency-agnostic, so one code works identically
+// for INR and USD checkout without a per-currency flat-amount table. A flat
+// off-amount would need a currency column and separate INR/USD values;
+// deferred until there's an actual promo that needs it.
+
+// Written ONLY on confirmed activation (inside /verify and the order.paid
+// webhook handler), never at checkout-creation time — an abandoned
+// checkout must not burn a redemption slot. @@unique on
+// [promoCodeId, workspaceId] is the actual enforcement of "one redemption
+// per workspace per code" — the application-level check in the checkout
+// route is a friendlier pre-flight, not the source of truth.
+
+// ─────────────────────────────────────────────
+// FOUNDER CHECKLIST
+// ─────────────────────────────────────────────
+
+model ChecklistItem {
+  id         String   @id @default(cuid())
+  projectId  String
+  key        String
+  category   String
+  label      String
+  checked    Boolean  @default(false)
+  autoDetect Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+}
+
+// ─────────────────────────────────────────────
+// OBSERVABILITY — ErrorReport
+// Captures client crashes, server exceptions, slow calls, and
+// surfaced upstream failures. Grouped by fingerprint so repeated
+// errors increment `occurrences` instead of spamming the table.
+// ─────────────────────────────────────────────
+
+model ErrorReport {
+  id String @id @default(cuid())
+
+  /**
+   * "error" (user-blocking) | "warn" (degraded) | "info" (trace)
+   */
+  level String @default("error")
+  /**
+   * "client" | "server" | "api" | "job" | "webhook"
+   */
+  kind  String @default("client")
+
+  /**
+   * SHA-ish fingerprint of (route + top of stack + message prefix)
+   * — duplicates increment `occurrences` via upsert.
+   */
+  fingerprint String
+
+  message String  @db.Text
+  name    String?
+  stack   String? @db.Text
+  digest  String?
+  route   String? // the app route / api path
+  url     String? // full URL at time of error
+
+  // Context
+  userId      String?
+  workspaceId String?
+  projectId   String?
+  method      String? // GET/POST/... for server errors
+  statusCode  Int? // response status we returned
+  durationMs  Int? // for slow-call warnings
+
+  userAgent String?
+  meta      Json? // free-form: body excerpt, response excerpt
+
+  // Lifecycle
+  status       String    @default("new") // new | acknowledged | fixed | ignored
+  occurrences  Int       @default(1)
+  firstSeenAt  DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  resolvedAt   DateTime?
+  resolvedBy   String?
+  resolvedNote String?
+
+  userNotifications ErrorUserNotification[]
+
+  @@unique([fingerprint])
+  @@index([status, lastSeenAt])
+  @@index([kind, lastSeenAt])
+  @@index([userId])
+  @@index([workspaceId])
+}
+
+// ─── ErrorUserNotification ───────────────────────────────────────────────
+//
+// Per-(error, user) row that tracks the lifecycle email we've sent the
+// user. Used to:
+//   - send "we caught your error, working on it" exactly ONCE per user
+//     per error fingerprint (instead of every retry)
+//   - send "we shipped a fix, please retry" when admin marks the error
+//     as fixed
+//
+// Queried by /api/admin/errors/[id]/notify-fixed when the admin resolves.
+//
+model ErrorUserNotification {
+  id            String      @id @default(cuid())
+  errorReportId String
+  errorReport   ErrorReport @relation(fields: [errorReportId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Email lifecycle timestamps. Null = not yet sent.
+  ackEmailedAt   DateTime? // "we caught your error, working on it"
+  fixedEmailedAt DateTime? // "we shipped a fix, please retry"
+
+  // Snapshot of the user's email at notification time (in case they
+  // change their email later). Helps us reconstruct the audit trail.
+  emailedTo String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([errorReportId, userId])
+  @@index([userId])
+  @@index([errorReportId])
+}
+
+// ─── Testers watchdog — stores results from external QA runner ───
+model UserFeedback {
+  id               String    @id @default(cuid())
+  userId           String?
+  workspaceId      String?
+  category         String // bug | feature | ux | other
+  severity         String    @default("medium") // low | medium | high | critical
+  title            String
+  description      String    @db.Text
+  stepsToReproduce String?   @db.Text
+  pageUrl          String?
+  userAgent        String?
+  screenshotData   String?   @db.Text // base64 data URL, nullable
+  status           String    @default("new") // new | triaged | in_progress | resolved | wont_fix
+  adminNotes       String?   @db.Text
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status])
+  @@index([severity])
+  @@index([createdAt(sort: Desc)])
+  @@index([userId])
+}
+
+// ─── AI Operations Manager (Atlas COS) ────────────────────────────────────────
+//
+// Atlas is a chat-based AI chief of staff for admins. Mobile-PWA first, multi-
+// agent (cheap model for routing/Q&A, medium for chat + tool use, deep for
+// complex decisions). Every destructive action is staged as ManagerAction
+// (status=pending) and requires explicit admin approval before executeAction
+// runs — Atlas alone can never write-through to production data.
+//
+// Scoping: keyed to AdminUser.id (reuses staff auth — no separate user table).
+// Admins: SUPER_ADMIN + OPS_MANAGER by default; gated per proxy.
+
+// Anonymous contact-form submissions from /contact. Separate from SupportTicket
+// (which requires an account). Admin-side triage happens via the status field.
+
+// ─────────────────────────────────────────────
+// PUBLIC REVIEWS (in-house system, /reviews page)
+// ─────────────────────────────────────────────
+//
+// Visitors submit reviews via the public form on /reviews. Every submission
+// lands as `status: "pending"` and must be moderated via /admin/reviews
+// before it shows on the public list. This prevents spam + abusive content
+// from appearing on our own branded page. Third-party platforms
+// (feedbackqueue.dev, Trustpilot) run alongside as secondary signals —
+// linked but not stored here.
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── WEBHOOK REPLAY CONSOLE ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// Every inbound webhook (Razorpay / Stripe / other gateways in future) is
+// persisted here BEFORE it's processed. Two things fall out of that:
+//
+//   1. If processing crashes, the raw payload survives — an admin can replay
+//      from /admin/webhooks instead of waiting for the gateway's retry window
+//      or fishing the event ID out of the gateway dashboard by hand.
+//
+//   2. SOC2 + chargeback audits can see exactly what the gateway sent us at
+//      what time + with what signature. The processing side-effects
+//      (invoice flips, credits refills, emails fired) are separately audited
+//      in AuditLog, so a single webhook event can be traced end-to-end.
+//
+// Rows never get deleted by the app — a nightly cron prunes rows older than
+// 90 days whose `status = processed`, so the table stays bounded.
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── DEVELOPER API KEYS (MCP + public API v1) ─────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// Users generate API keys from /app/settings/api-keys. Keys authenticate:
+//   1. The official MCP server (@planmysaas/mcp-server) running inside
+//      Claude Desktop, Cursor, Windsurf, and any MCP-compatible client
+//   2. Direct curl / SDK clients hitting /api/v1/mcp/*
+//
+// Stored as a SHA-256 hash — the raw key is shown to the user ONCE at
+// creation time and never again (same pattern as Stripe, Razorpay, GitHub).
+// Key format: `pms_live_<32 random chars>`. The prefix makes it safe to
+// display a partial in the UI and to reject leaked keys by prefix match.
+//
+// Keys are workspace-scoped so usage deducts from the right credit pool —
+// a user belonging to multiple workspaces picks one at creation time.
+
+/// A founder's own AI provider key (2026-10-14, owner's "own API key" route).
+/// With one saved, the founder can run idea validation inside the app on their
+/// key: the provider bills them for the model calls, we charge only the flat
+/// own-AI step fee per section. Encrypted at rest (lib/ai/user-keys.ts); the
+/// plaintext never leaves the server and is never shown again after saving.
+/// Removing a key deletes the row — a secret is not soft-deleted.
+model AiProviderKey {
+  id         String    @id @default(cuid())
+  /// The account (User.id) the key belongs to. Plain id, like ideaSection's
+  /// currentVersionId: User rows are never deleted.
+  userId     String
+  /// "anthropic" for now.
+  provider   String
+  ciphertext String    @db.Text
+  /// Last four characters, to show which key is saved.
+  last4      String
+  /// Run the founder's validations on this key (Settings → Your AI switch).
+  /// On by default: saving a key is asking for it to be used.
+  useForRuns Boolean   @default(true)
+  lastUsedAt DateTime?
+  /// The provider's last refusal (bad key, no credit), shown in settings.
+  lastError  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([userId, provider])
+}
+
+/// A blueprint stage being written by the founder's own AI over MCP
+/// (lib/blueprint/byo). The stage's generator is replayed with these answers
+/// (lib/ai/byo-script.ts) until every model call it makes has one; then the
+/// stage saves like any other run and this row is deleted. One per stage.
+model ApiKey {
+  id          String @id @default(cuid())
+  workspaceId String
+  userId      String // creator — audit trail
+  name        String // user-supplied label, ≤ 80 chars
+  keyHash     String @unique // SHA-256 of the raw key
+  keyPreview  String // "pms_live_abcd…wxyz" — safe to show
+  scope       String @default("full") // full | readonly (future: per-tool)
+
+  // Usage signals — updated on every authenticated request
+  lastUsedAt  DateTime?
+  lastUsedIp  String?
+  lastUsedUA  String?
+  usageCount  Int       @default(0) // lifetime call count
+  creditsUsed Int       @default(0) // lifetime credit burn via this key
+
+  // Revocation
+  revokedAt     DateTime?
+  revokedBy     String?
+  revokedReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, revokedAt])
+  @@index([userId, createdAt])
+  @@index([keyHash])
+}
+
+// Per-call audit log. Separate from CreditLedger (which is the financial
+// trail) so diagnostics — rate-limit hits, error spikes, abuse — don't
+// pollute the credit history.
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── PAYMENT DISPUTES + REFUND LOG ─────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// Dispute and Refund rows mirror the gateway's async state machine so
+// /admin/subscriptions + /admin/invoices can show truth without a live API
+// round-trip. Both tables are populated by webhook processors and the
+// admin refund action; they're read-heavy so indexes cover common filters.
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── ADMIN NOTEBOOK ────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// Retool/Hex-style saved queries for the ops team. The /admin/notebook page
+// turns the "just ask in Slack" ad-hoc SQL queries into shareable, audited,
+// safely-run artefacts.
+//
+// Safety posture (v1):
+//   - Only SELECT / WITH statements accepted (checked server-side via regex).
+//   - Wrapped in a Postgres transaction with `SET LOCAL statement_timeout = '30s'`.
+//   - Hard row cap of 5000 rows enforced by the executor.
+//   - Every execution writes an AuditLog row ("notebook.execute") with
+//     rowCount + durationMs + sql hash, so SOC2 can trace any leak back to
+//     a specific query + operator.
+//
+// v2 plan: move execution to a separate Prisma client connected as a
+// dedicated read-only Postgres user, so even a prepared-statement bug
+// can't mutate data. Tracked in TASKS.md.
+
+// ─── Cron Job Runs ──────────────────────────────────────────────────────────
+// Every /api/cron/* invocation records a row here via recordCronRun(). Powers
+// the /admin/jobs dashboard: last-run status, history, error traces, manual
+// trigger attribution. Rows are retained for 30 days; a periodic prune is
+// expected (not yet scheduled — do it when row count is visible in admin).
+//
+// Why not just `console.log` + Vercel logs? Vercel log retention is short (7d
+// on hobby, configurable on pro) and there's no cross-job query. This table
+// is the ops record of what ran, when, and how it went.
+
+// ─────────────────────────────────────────────
+// AI SPEND LEDGER
+// ─────────────────────────────────────────────
+// One row per paid model call, written at the boundary — inside the client
+// libraries, never by the calling feature. A feature cannot forget to record
+// what it spent if recording is not its job.
+//
+// Before this existed: 24 places called a paid model, 50 call sites went
+// through `generate()` which returned a token count and wrote nothing, 11
+// tables held token counts that did not talk to each other, and ZERO places
+// recorded a cost in dollars. The one cost figure that did exist priced every
+// model at Sonnet's rate, so a five-fold overspend on Opus reported as normal.
+//
+// `costUsd` is computed at WRITE time from a versioned price book and stored,
+// not derived on read. A row written in March still says what March cost and
+// still reconciles against March's invoice, whatever the price card does later.
+model AiUsageEvent {
+  id String @id @default(cuid())
+
+  createdAt DateTime @default(now())
+
+  /// Who this was for. All optional: a call from a cron or an admin tool has
+  /// no workspace, and a row with no attribution is still worth having —
+  /// unattributed spend is itself a finding.
+  workspaceId String?
+  userId      String?
+  projectId   String?
+  ideaId      String?
+
+  /// "anthropic" | "openai"
+  provider String
+  /// The exact model id billed, e.g. "claude-sonnet-4-6". Never a tier name —
+  /// tiers move, invoices do not.
+  model String
+  /// What the call was for, dotted: "idea-validation.draft", "nova.turn",
+  /// "visuals.screen", "tutorial.tts". The axis the dashboard groups by.
+  purpose String
+
+  inputTokens      Int @default(0)
+  outputTokens     Int @default(0)
+  /// Anthropic prompt caching. Reads bill at ~10% of input, writes at ~125%,
+  /// so caching cannot be proven to work without these two columns.
+  cacheReadTokens  Int @default(0)
+  cacheWriteTokens Int @default(0)
+  /// gpt-5.x spends these before emitting output; they are billed as output.
+  reasoningTokens  Int @default(0)
+
+  /// Dollars, at the prices in effect when the row was written.
+  costUsd      Float
+  /// Which price book produced costUsd. Lets a price change be audited rather
+  /// than silently rewriting history.
+  priceVersion String
+
+  /// One user-visible piece of work (a stage, a validation, an agent run):
+  /// every call it makes shares the id (lib/ai/usage-context.ts). Null = a
+  /// call no metered action claimed — what the coverage report hunts.
+  runId     String?
+  /// What that work was, e.g. "architecture", "idea-validation", "sabha.agent".
+  action    String?
+  /// Whose key paid the provider: "platform" (ours — chargeable) or "user"
+  /// (their own key — never charged as model cost).
+  keySource String  @default("platform")
+
+  /// Failed calls are billed too — a 500 after the model generated output
+  /// costs the same as a 200. Recording only successes understates the bill.
+  ok        Boolean @default(true)
+  errorKind String?
+  latencyMs Int?
+
+  @@index([createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([provider, model, createdAt])
+  @@index([purpose, createdAt])
+  @@index([projectId, createdAt])
+  @@index([runId])
+  @@index([action, createdAt])
+}
+
+/// One piece of AI work billed by the metered rule (lib/credits/settle.ts):
+/// what it cost us, what it is billed, what was actually taken. A run is
+/// billed when its work succeeds (charge() / billRun()) — or held for before it
+/// starts — settled as its model calls land, and voided — refunded in full —
+/// when it fails.
+
+/// Daily rollup of AiUsageEvent, kept indefinitely.
+///
+/// Full rows are purged after 90 days (see /api/cron/ai-usage-rollup): they
+/// are the diagnostic layer and they grow without bound. The rollup is the
+/// accounting layer — it keeps the grain that answers the questions that
+/// matter a year later: what did this model, this feature and this workspace
+/// cost. `workspaceId` is "" rather than NULL for unattributed spend, so the
+/// unique constraint actually holds (Postgres treats NULLs as distinct).
+
+/// What the provider actually billed for a period.
+///
+/// Our own figure is an estimate built from token counts and a price card;
+/// the invoice is the truth. Storing both is the only way to know whether the
+/// estimate can be trusted — a ledger nobody has ever reconciled is a ledger
+/// nobody should make decisions from.
+
+// ─────────────────────────────────────────────
+// PROPRIETARY SAAS-PRODUCT CACHE
+// ─────────────────────────────────────────────
+// Every research run Nova performs produces rich structured data about
+// competitor SaaS products (pricing, features, positioning, pain points).
+// Previously that data lived only inside the originating ResearchRun —
+// useful once, then forgotten. This table persists the distilled form so:
+//
+//   1. The NEXT research run that touches the same competitor does a
+//      cache lookup first. If fresh (≤ CACHE_TTL_DAYS), Nova skips a
+//      whole web_search call and injects the cached data directly into
+//      its context. Faster + cheaper + more consistent.
+//   2. The cache compounds. After ~3 months of user research runs PMS
+//      owns a domain-specific SaaS product DB that no third-party
+//      (Perplexity/Tavily) has — because it was built from our users'
+//      real research questions, weighted toward Indian B2B/SaaS shape.
+//   3. Admin side gets a new surface at /admin/saas-cache to curate +
+//      correct any drift (e.g. Notion's pricing changed — update once,
+//      next 100 research runs inherit).
+//
+// Rows are keyed by canonicalName (slugified, lowercase) so "Notion",
+// "notion.so", and "Notion App" collapse into one entry.
+model SaasProductCache {
+  id            String  @id @default(cuid())
+  canonicalName String  @unique // "notion" (slugified lowercase)
+  displayName   String // "Notion" (capitalised canonical)
+  website       String?
+  pricingUrl    String?
+  category      String? // "productivity", "crm", etc.
+  tags          Json    @default("[]") // string[] — freeform filter bucket
+  launchYear    Int?
+
+  // Structured data — Json fields mirror what Nova's research output uses.
+  pricing     Json? // { plans: [{name, price, currency, features}], freeTrialDays, etc. }
+  features    Json    @default("[]") // string[] — top 10-20 feature names
+  positioning String? @db.Text // one-paragraph "who it's for, what it promises"
+  painPoints  Json    @default("[]") // string[] — common complaints / weaknesses
+
+  // Citation trail so Nova can quote sources + admins can verify.
+  sourceUrls Json @default("[]") // string[] — pages we learned from (pricing, Reddit, G2)
+
+  // Freshness bookkeeping — lastFetchedAt drives TTL, researchRunsCount
+  // lets us prioritise re-verification on the highest-traffic competitors
+  // (if Notion is referenced in 200 research runs, it matters more than
+  // a random startup referenced once).
+  lastFetchedAt     DateTime @default(now())
+  researchRunsCount Int      @default(1)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([category, lastFetchedAt])
+  @@index([lastFetchedAt]) // driver for re-verification cron
+  @@index([researchRunsCount(sort: Desc)]) // "hottest" products leaderboard
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// NOVA AGENT OS — v2 (per /Plan/v3-agent-os-spec.md)
+// ═══════════════════════════════════════════════════════════════════════
+// Eight tables that back Nova OS subsystems. Pure additive migration —
+// nothing existing is touched. Atlas (src/lib/manager/) is unaffected.
+//
+// Table → spec section:
+//   NovaSession        §7   user/sub-agent chat sessions
+//   NovaTurn           §7   message-by-message persistence
+//   NovaTask           §5   background AI jobs (replaces ad-hoc after())
+//   NovaAgentRun       §8   suspend/resume snapshot (Vercel cold-start safe)
+//   NovaPendingChange  §5.4 staged AI writes pre-apply (Plandex pattern)
+//   NovaEvent          §9   typed event bus for SSE activity feed
+//   NovaMemory         §15  triple-tag memory (user × agent × run)
+//   NovaLesson         §20  self-learning loop (+18.3% MetaClaw pattern)
+//
+// pgvector/tsvector indexes deferred to a later migration when the
+// memory subsystem (P1) actually needs them. For now `embedding` is
+// Json so we can stand the schema up without DB extensions.
+// ═══════════════════════════════════════════════════════════════════════
+
+model NovaSession {
+  id              String    @id @default(cuid())
+  projectId       String
+  userId          String
+  parentSessionId String? // for sub-agents (Architect, Critic, ...)
+  kind            String // "user_chat" | "subagent.architect" | "subagent.critic" | "subagent.researcher" | "subagent.qa" | "subagent.prompt_smith"
+  permissionMode  String // "read-only" | "editor" | "owner"
+  hitlMode        String    @default("smart-auto") // §22: full-auto | gate-only | checkpoint | step-by-step | co-pilot | custom | smart-auto
+  systemPrompt    String    @db.Text
+  status          String    @default("active") // "active" | "ended" | "compacted" | "suspended"
+  totalTokens     Int       @default(0)
+  totalCostUsd    Float     @default(0)
+  createdAt       DateTime  @default(now())
+  endedAt         DateTime?
+
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  turns          NovaTurn[]
+  pendingChanges NovaPendingChange[]
+  branches       NovaSessionBranch[] // §24 — branch exploration
+
+  @@index([projectId, status, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([parentSessionId])
+}
+
+model NovaTurn {
+  id          String    @id @default(cuid())
+  sessionId   String
+  role        String // "user" | "assistant" | "tool"
+  content     Json // {text?, toolCalls?, toolResult?, thinking?}
+  tokensIn    Int?
+  tokensOut   Int?
+  modelUsed   String?
+  costUsd     Float?
+  createdAt   DateTime  @default(now())
+  // P2.3 — auto-compact: when a session crosses the threshold, older turns
+  // are replaced by a single synthetic summary turn and these flags get set
+  // so the model never sees them on resume but they remain queryable for
+  // audit / debugging.
+  compacted   Boolean   @default(false)
+  compactedAt DateTime?
+  // For the synthetic summary turn itself: marks it as the summary so the
+  // chat route can dedupe if compaction runs more than once.
+  isSummary   Boolean   @default(false)
+
+  session NovaSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([sessionId, compacted])
+}
+
+// ─── Nova file uploads ────────────────────────────────────────────────
+//
+// User-uploaded files attached to Nova chat turns. Used for:
+//   - Issue screenshots ("here's the bug, what should I do?")
+//   - PDFs (requirements docs, references)
+//   - Plain text / CSV / JSON / Markdown for Nova to read
+//
+// Storage: Vercel Blob (server-side); blob URL stored here. The blob
+// itself uses a UUID-based path so no client-controllable filename
+// reaches the storage layer (path-traversal hardening).
+//
+// Security envelope (enforced at upload + read sites):
+//   - MIME allowlist + magic-byte sniff (no code files, no executables,
+//     no archives — see SAFE_UPLOAD_MIMES in src/lib/nova/upload-policy.ts)
+//   - Size cap per file (5 MB) and per workspace (100 MB rolling)
+//   - workspaceId + (optional) projectId scope; access guard checks
+//     `(ownerId | members)` on every fetch
+//   - 30-day TTL via expiresAt + daily cron prune
+//
+// Why optional projectId: a casual-mode upload (no active project, e.g.
+// user attaches a screenshot while on /app/dashboard asking Nova about
+// it) shouldn't be forced to live under a project. Workspace-scoped is
+// always present.
+
+model NovaFile {
+  id          String  @id @default(cuid())
+  workspaceId String
+  projectId   String?
+  userId      String
+
+  /**
+   * Sanitised display name (no path separators, no control chars).
+   */
+  filename  String
+  /**
+   * Server-validated MIME — pulled from magic bytes for images/PDFs.
+   */
+  mimeType  String
+  /**
+   * File size in bytes. Cap enforced at upload boundary.
+   */
+  sizeBytes Int
+
+  /**
+   * Vercel Blob URL — opaque, points to a UUID-keyed object.
+   */
+  blobUrl  String
+  /**
+   * Internal blob storage path (separate from URL so we can re-issue
+   * signed URLs in the future without leaking the original key).
+   */
+  blobPath String
+
+  /**
+   * Soft-purge marker — TTL cleanup cron flips this before delete.
+   */
+  expiresAt DateTime
+  /**
+   * Set by the user via Delete UI. Distinct from expired so we can
+   * show "deleted by you" vs "auto-expired" in the file list.
+   */
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, projectId, createdAt])
+  @@index([workspaceId, deletedAt])
+  @@index([expiresAt])
+}
+
+model NovaTask {
+  id            String    @id @default(cuid())
+  projectId     String
+  workspaceId   String
+  userId        String
+  sessionId     String? // null = direct API call, not chat-spawned
+  parentTurnId  String? // back-link to NovaTurn that spawned it
+  kind          String // "architecture.regenerate" | "features.regenerate" | etc.
+  status        String // "queued" | "running" | "complete" | "failed" | "stuck"
+  input         Json
+  output        Json?
+  error         String?   @db.Text
+  refineCount   Int       @default(0) // §21 PIVOT/REFINE iteration counter
+  refineHistory Json      @default("[]") // past attempts to avoid repeating
+  branchId      String? // §24 branch exploration — groups parallel runs into a fork
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  costUsd       Float?
+  tokensUsed    Int?
+  createdAt     DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status, createdAt(sort: Desc)])
+  @@index([status, startedAt]) // janitor cron: stuck-task detection
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([branchId]) // §24 — fetch all tasks in a branch cheaply
+}
+
+model NovaPendingChange {
+  id           String    @id @default(cuid())
+  sessionId    String
+  taskId       String? // links back to NovaTask that generated it
+  projectId    String
+  branchId     String? // §24 branch exploration (null = main session)
+  targetTable  String // "FeatureSpec" | "ArchitectureNode" | "Phase" | ...
+  targetId     String? // null = create, set = update/delete
+  op           String // "create" | "update" | "delete"
+  oldValue     Json? // pre-change snapshot for rollback
+  newValue     Json? // post-change payload (null for delete)
+  appliedAt    DateTime? // null = pending; set = committed
+  rejectedAt   DateTime? // null = pending; set = user said no
+  rejectReason String?
+  createdAt    DateTime  @default(now())
+
+  session NovaSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // Cascades so the 30-day purge of a tombstoned project is not blocked by
+  // a pending change that stopped meaning anything when the project went.
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, appliedAt, rejectedAt])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([branchId])
+}
+
+model NovaEvent {
+  id        String   @id @default(cuid())
+  projectId String
+  sessionId String?
+  taskId    String?
+  type      String // "task.queued" | "task.started" | "tool.called" | "permission.denied" | "lesson.captured" | "sentinel.flagged" | ...
+  severity  String // "info" | "warning" | "error"
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([type, createdAt])
+  @@index([sessionId, createdAt])
+}
+
+model NovaMemory {
+  id        String                       @id @default(cuid())
+  userId    String? // founder identity — null = system memory
+  agentId   String? // "nova" | "subagent.architect" | "subagent.researcher" | ...
+  runId     String? // session id — null = persists across sessions
+  scope     String // "project" | "workspace" | "user" — coarse routing
+  scopeId   String? // FK to Project.id, Workspace.id, or null for user-scope
+  kind      String // "fact" | "preference" | "decision" | "founder_note" | "summary"
+  key       String? // optional — for upsert-by-key writes
+  content   String                       @db.Text // ≤ 2,000 chars; longer = compact first
+  // pgvector(1536) — DB column is real `vector(1536)` with HNSW cosine
+  // index. Prisma can't read/write the vector type natively, so every
+  // embedding write + similarity query goes through raw SQL in
+  // src/lib/nova/memory/{embed,search}.ts. Marked Unsupported so the
+  // typed client knows the column exists but refuses to touch it.
+  embedding Unsupported("vector(1536)")?
+  metadata  Json? // {confidence, source_turn_id, source_tool, ...}
+  createdAt DateTime                     @default(now())
+  updatedAt DateTime                     @updatedAt
+  expiresAt DateTime? // TTL for stale memories
+
+  @@index([userId, agentId, runId])
+  @@index([scope, scopeId])
+  @@index([expiresAt])
+  @@index([kind, scopeId])
+}
+
+model NovaLesson {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  projectId       String? // null = workspace-wide lesson
+  userId          String?
+  agentId         String? // "nova" | "subagent.architect" | ...
+  toolName        String? // applies when this tool is called
+  stageContext    String? // "architecture" | "features" | ...
+  kind            String // "negative_outcome" | "positive_outcome" | "tool_friction" | "quality_gap" | "regression" | "cost_friction"
+  observation     String    @db.Text // what was observed
+  recommendation  String    @db.Text // what to do differently (or keep doing)
+  confidence      Float     @default(0.5) // 0-1 — how reliable
+  timesApplied    Int       @default(0)
+  timesValidated  Int       @default(0) // increments when applying produced positive outcome
+  timesNegated    Int       @default(0) // increments when applying produced negative
+  sourceSessionId String?
+  sourceTurnId    String?
+  createdAt       DateTime  @default(now())
+  lastAppliedAt   DateTime?
+  expiresAt       DateTime? // 30-day default time-decay (MetaClaw pattern)
+
+  @@index([workspaceId, projectId, kind])
+  @@index([toolName, stageContext])
+  @@index([expiresAt])
+  @@index([confidence(sort: Desc)])
+}
+
+// Nova v3 §23 Sentinel Watchdog (P2.6) — background quality monitor.
+// Each row = one flag emitted by a Sentinel check. Blocks PROCEED at
+// the Critic decision boundary when severity is "high".
+model NovaSentinelFlag {
+  id              String    @id @default(cuid())
+  projectId       String
+  taskId          String?
+  sessionId       String?
+  pendingChangeId String?
+  check           String // "schema_validity" | "nan_inf" | "stage_consistency" | "anti_fabrication" | "citation_integrity" | "anti_slop" | "founder_notes_adherence"
+  severity        String // "low" | "medium" | "high"
+  message         String    @db.Text
+  evidence        Json? // {expected, found, location}
+  resolved        Boolean   @default(false)
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([projectId, resolved, severity])
+  @@index([sessionId, severity, resolved])
+  @@index([taskId])
+  @@index([check, createdAt])
+}
+
+// Nova v3 §11 Skills Library — a named, parameterized prompt + recommended
+// toolset + capability requirement, runnable from chat with `/skill <name>`.
+// Owner = "system" (seeded built-ins) or "workspace" (Pro-tier user-created).
+model NovaSkill {
+  id               String   @id @default(cuid())
+  name             String // unique identifier — e.g., "validate-idea"
+  displayName      String
+  description      String   @db.Text
+  category         String   @default("general") // "validate" | "ship" | "audit" | "research" | "prompts" | "general"
+  promptTemplate   String   @db.Text // {{argName}} placeholders allowed
+  argSchema        Json? // [{name, label, type:"string"|"text", required, placeholder, default}]
+  recommendedTools Json     @default("[]") // string[] of tool names (informational; runner does not yet restrict)
+  capability       String   @default("canRunAI") // gate
+  ownerType        String   @default("system") // "system" | "workspace"
+  ownerId          String? // workspaceId when ownerType=workspace
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([ownerType, ownerId, name])
+  @@index([ownerType, enabled])
+  @@index([category])
+}
+
+// Nova v3 §24 Branch Exploration (P2.7, premium tier).
+// User forks a chat session into N parallel branches; each branch's
+// regenerate runs land as NovaPendingChange rows tagged with branchId.
+// User then cherry-picks across branches via the side-by-side compare UI.
+model NovaSessionBranch {
+  id              String    @id @default(cuid())
+  parentSessionId String
+  projectId       String // denorm for cheap workspace-scoped queries
+  workspaceId     String // denorm for cost-cap aggregation
+  name            String // "B2B variant" | "with payments module"
+  contextOverride Json // {targetAudience, excludedModules, extraPrompt, ...}
+  status          String    @default("exploring") // "exploring" | "winning" | "archived"
+  archivedReason  String? // "merged" | "user-discarded" | "auto-7d-idle"
+  createdAt       DateTime  @default(now())
+  archivedAt      DateTime?
+  lastActivityAt  DateTime  @default(now()) // bumped on each branch-scoped pending change
+
+  parentSession NovaSession @relation(fields: [parentSessionId], references: [id], onDelete: Cascade)
+
+  @@index([parentSessionId, status])
+  @@index([projectId, status, createdAt(sort: Desc)])
+  @@index([status, lastActivityAt]) // janitor: 7-day auto-archive sweep
+}
+
+// ─────────────────────────────────────────────
+// COLD OUTREACH SUITE — B2B founder cold-email engine
+// ─────────────────────────────────────────────
+// Built for SaaS founders to land first 10-100 customers via personalised
+// cold email at scale. Same legitimate pattern Smartlead / Instantly /
+// Lemlist use ($59-179/mo each):
+//   1. Founder connects 1-N of their OWN sender accounts (Gmail/SMTP)
+//   2. System rotates sends across accounts so each stays under its
+//      reputation-safe daily limit (~30-50/day per Gmail account)
+//   3. Per-recipient AI personalisation via Claude Haiku ($0.001/email)
+//   4. Compliance baked in: unsubscribe link + physical address footer +
+//      auto-pause when recipient replies (IMAP polled)
+//   5. Workspace-scoped suppression list — global do-not-email registry
+//
+// What this is NOT:
+//   - Spoofing — only accounts the founder has authenticated to send
+//   - Spam-filter evasion — rotation protects EACH account's reputation
+//   - Scraped consumer email — recipients should be B2B contacts with
+//     legitimate-interest grounding (Apollo / RocketReach style data)
+
+/// Deliverability monitoring snapshot — one row per (workspace, domain).
+/// Upserted by the daily `domain-health-monitor` cron. Powers the trend
+/// indicator on the Deliverability page and the regression alert email.
+/// Additive: nothing else reads/writes this; absence degrades gracefully
+/// (monitor + history route both try/catch a missing table).
+
+// One step in a campaign's sequence. Each step = a delay + an AI prompt
+// template the personaliser uses to generate subject + body per lead.
+
+// One A/B variant of a sequence step. Each variant has its own prompt +
+// subject + status, and the picker distributes sends across active ones.
+//
+// Stats columns are denormalised (sums of OutreachSend rows) for fast UI
+// reads — the variant card needs to show "12% open rate" without doing
+// a per-send aggregate. They're updated by:
+//   • Send creation         → totalSends++
+//   • Open pixel hit        → totalOpens++ (best-effort)
+//   • Click redirect hit    → totalClicks++ (best-effort)
+//   • Reply matched         → totalReplies++ (best-effort)
+// We can re-derive truth from OutreachSend any time via the analytics
+// endpoint when stats drift.
+
+// Recipient in a campaign. customData JSON holds anything from import CSV
+// — Claude reads it all into the personalisation prompt.
+
+// One send attempt — historical record of which account sent which step
+// to which lead, with the AI-generated subject/body so the founder can
+// audit + replay if needed.
+
+// Workspace-scoped suppression list. Anyone here NEVER receives a send
+// from this workspace, across all campaigns. Populated by:
+//   1. /api/outreach/unsubscribe?token=… (recipient clicks footer link)
+//   2. Hard bounces (auto-suppress to protect sender reputation)
+//   3. Manual admin add (e.g. abuse@... domain blocking)
+
+// ─── Outreach reply detection ────────────────────────────────────────────
+//
+// Every inbound message the IMAP poller observes lands here, even if we
+// can't match it to a specific OutreachSend (we still want a record so
+// the founder can audit). Storage purpose:
+//
+//   1. Source of truth for "who replied" → drives sequence pause + status
+//   2. Substrate for AI classification (interested / OOO / unsubscribe / …)
+//      so the founder only gets pinged on high-intent replies
+//   3. Conversation history per-lead — UI can show full back-and-forth
+//   4. Compliance trail — if recipient claims they replied "stop" we have
+//      the message + when we acted on it
+//
+// Dedupe: (senderAccountId, imapUid, imapFolder) is the natural key. IMAP
+// guarantees UIDs are stable per folder per session — we store the
+// highest UID seen on the SenderAccount and only fetch UID > that next pass.
+
+// ─── Outreach saved searches ──────────────────────────────────────────────
+//
+// "Set once, runs forever" — a SavedSearch is a frozen ICP + source mix +
+// cadence that the cron auto-executes. Each run discovers new leads
+// matching the criteria, dedupes against already-imported ones, optionally
+// enriches + scores, and pushes new leads into the campaign queue.
+//
+// Why this is the moat:
+//   • Apollo / Smartlead require manual import every week
+//   • SavedSearch makes lead acquisition a CONTINUOUS background process
+//   • Founder defines target ONCE; system finds 10-50 fresh leads per day
+//
+// Cron lives at /api/cron/outreach-saved-searches (hourly tick scans for
+// `nextRunAt <= now AND isActive`). Per-search cadence drives nextRunAt
+// after each run.
+
+// ─── Multi-channel touches ────────────────────────────────────────────────
+//
+// LinkedIn DMs (and future channels — Twitter DM, SMS) are NOT auto-sent
+// because no channel besides email has a public per-recipient API. The
+// pattern instead: AI generates the message, queues a touch row, the
+// founder gets a "ready to send" inbox where each row is a one-click
+// "Copy + Open profile" workflow. They paste in LinkedIn, mark sent.
+//
+// Why model this as a separate table instead of overloading OutreachSend:
+//   • Different lifecycle (queued → drafted → sent → skipped, no SMTP)
+//   • Different content shape (no subject, much shorter body, no HTML)
+//   • Founder UI is a queue, not an audit log
+//   • Engagement tracking is binary (sent / replied) — no opens/clicks
+//
+// Cron-free: touches are created by the scheduler when a step's channels
+// include "linkedin". Founder works through the queue manually. Replies
+// come back in-app via the existing reply detection (when the lead's
+// LinkedIn DM also gets an email reply) or via manual "mark replied".
+
+// ─── Autopilot brain ──────────────────────────────────────────────────────
+//
+// "Set goal → system tunes everything." A workspace has ONE autopilot row
+// holding the goal + last analysis snapshot. The brain runs daily, measures
+// historical conversion rates, reverse-engineers needed activity volume,
+// detects bottlenecks, and produces ranked recommendations.
+//
+// Two operating modes:
+//   • assist (default) → recommendations require founder approval to apply
+//   • auto (opt-in)    → safe-bucket recommendations apply automatically
+//
+// "Safe-bucket" = changes that are reversible + low-blast-radius:
+//   ✓ Bumping a saved search's maxPerRun by ±20%
+//   ✓ Pausing an underperforming variant (still recoverable)
+//   ✓ Adjusting score floor on a saved search
+//   ✗ Hard-deleting leads (irreversible)
+//   ✗ Sending more than dailyCap (deliverability risk)
+//   ✗ Disabling A/B test entirely (loses experimental data)
+
+// One applied recommendation. Lets the founder see the autopilot's
+// history of changes + revert if a change made things worse.
+
+// ─── CRM integration ─────────────────────────────────────────────────────
+//
+// One row per (workspace, crm-type). Holds the AES-encrypted credential
+// blob + sync rules (auto-sync triggers, field mappings, etc.). v1 supports
+// HubSpot via Private App tokens (single token, no OAuth dance).
+//
+// Why separate from sender accounts: CRM integrations have completely
+// different lifecycle, scopes, and rate-limit characteristics. SMTP =
+// per-send egress. CRM = upsert-and-engagement-log on lifecycle events.
+
+// Audit row for every CRM API call we make. Lets the founder see what
+// got pushed, debug failures, and confirm idempotency (we never double-
+// push the same engagement).
+
+// ─── Webhooks (outbound) ─────────────────────────────────────────────────
+//
+// Founder configures up to N webhook endpoints per workspace. PMS fires
+// HTTP POST to each one when matching events occur. Pattern mirrors
+// Stripe / GitHub: HMAC SHA-256 signature header, exponential retry on
+// 5xx, deliveries persisted for replay/debug.
+//
+// Why model both subscription + delivery rows separately:
+//   • Subscription = configuration (endpoint, events, secret) — long-lived
+//   • Delivery = event firing record (payload, status, retries) — high volume
+//   • Separate tables keeps the audit trail without bloating subs queries
+
+// One delivery attempt. Multiple rows per logical event when retries fire.
+
+// ─── Public API keys ─────────────────────────────────────────────────────
+//
+// Per-workspace bearer tokens. Used for the public /api/v1/outreach/*
+// endpoints (third-party systems pushing leads, polling replies, etc.).
+//
+// Storage: only the SHA-256 HASH of the key is persisted. The full key
+// is shown once on create + never again — same pattern as GitHub PATs,
+// Stripe restricted keys. Founder must save it externally.
+
+// ─── Outreach rate limiting ──────────────────────────────────────────────
+//
+// Sliding-window counter for expensive outreach actions (Anthropic web
+// search, per-lead enrichment, channel-touch regeneration, AI reply
+// drafts). Each row records ONE consumed-quota event. The helper at
+// `src/lib/outreach/rate-limit.ts` enforces three overlapping windows
+// (per-minute / per-hour / per-day) by counting rows in each window.
+//
+// Why not in-memory / not Redis: in-memory dies on every Vercel cold
+// start. Redis adds infra cost (not free). DB-backed counter rides on
+// the connection pool we already pay for; the index makes the count
+// query a single B-tree scan even at scale.
+//
+// Hygiene: a daily prune (added to outreach-cron-dispatcher) deletes
+// rows older than 7 days. Without prune the table grows unbounded.
+
+// ─── Outreach background job dispatcher ──────────────────────────────────
+//
+// One row per global background task that the outreach-scheduler cron
+// fans out into. Lets us run replies-poll / webhook-retries / saved-
+// searches / autopilot from a SINGLE Vercel cron instead of registering
+// 4 separate ones — saves cron-cold-start cost and keeps the cron count
+// tight on the Vercel plan.
+//
+// `nextRunAt` is the lease — the dispatcher does an atomic
+// `updateMany WHERE nextRunAt <= now` that advances `nextRunAt` to
+// `now + cadenceMin` BEFORE running the handler, so two overlapping
+// scheduler invocations can't double-fire the same job.
+//
+// `priority` controls run order:
+//   - "high"   = drained PRE-flight (before main scheduler send work),
+//                tight time budget. Use for things scheduler decisions
+//                depend on (e.g. replies-poll → fresh lead status).
+//   - "medium" = drained POST-flight, leftover budget.
+//   - "low"    = drained LAST, only if budget remains.
+//
+// On handler error, lastError is recorded but nextRunAt has already been
+// advanced — failing job retries on its own cadence, never tight-loops.
+
+// ─── Upgrade Mode ────────────────────────────────────────────────────
+//
+// Lets a user connect their existing app (GitHub repo + Vercel project)
+// so PlanMySaaS can scan high-level metadata and plan v2/v3 upgrades
+// using the real stack as context. The scanner module that produces
+// `factsJson` lives at /lib/upgrade-scanner — it is open-source and
+// audit-tested. It NEVER reads secrets, env values, logs, or source
+// code. See lib/upgrade-scanner/README.md for the full boundary spec.
+
+model ProviderConnection {
+  id             String    @id @default(cuid())
+  // Connection owner — exactly one of projectId / ideaId set.
+  // (added 2026-05-16, was projectId-only.) The exactly-one invariant is
+  // enforced at the API layer in src/app/api/ideas/[id]/upgrade/connections
+  // and the project-side equivalent. A CHECK constraint is nice-to-have;
+  // not required for v1 ship — see 01-DATA-MODEL.md §Schema delta.
+  projectId      String?
+  ideaId         String?
+  // "github" | (future: "netlify" | "supabase" | "neon")
+  // Vercel removed 2026-05-05 along with the platform-wide Coolify migration;
+  // any "vercel"-tagged rows are stale legacy and will be revoked in cleanup.
+  provider       String
+  // External ID at the provider — e.g. GitHub installation ID.
+  // Used to refresh the connection without re-prompting the user.
+  externalId     String
+  // Display name we show in the UI (e.g. "alice/cool-app"). Never a token,
+  // never a secret.
+  displayName    String
+  // OAuth scopes / permissions the user granted, comma-separated. Kept
+  // for the audit log so the user can see what we asked for vs use.
+  scopesGranted  String
+  // Encrypted credential blob (installation token / refresh token).
+  // Stored encrypted-at-rest via the standard app KMS path. Never
+  // returned to the client. Decrypted only inside the scanner route
+  // when a scan is invoked, and never logged.
+  credentialEnc  String    @db.Text
+  // "active" | "disconnected" | "revoked" | "error"
+  status         String    @default("active")
+  lastScanAt     DateTime?
+  createdAt      DateTime  @default(now())
+  disconnectedAt DateTime?
+
+  project  Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  idea     Idea?            @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  scanRuns UpgradeScanRun[]
+
+  @@unique([projectId, provider, externalId])
+  // Mirror unique for idea-scoped connections so a user can't accidentally
+  // OAuth the same repo to the same Idea twice.
+  @@unique([ideaId, provider, externalId])
+  @@index([projectId, status])
+  @@index([ideaId, status])
+}
+
+// One row per scan run across all connected providers for a project.
+// Holds the derived facts (no raw responses) and a count of log
+// entries; full audit log lives in UpgradeScanLogEntry so the run row
+// stays small and listable.
+model UpgradeScanRun {
+  id         String   @id @default(cuid())
+  // Owner — exactly one of projectId / ideaId set (added 2026-05-16).
+  // For kind="upgrade" ideas in intake state, scans run against the Idea;
+  // on promotion to Project, the row's ideaId is cleared and projectId set,
+  // so historical scans follow the Project. Invariant enforced at API layer.
+  projectId  String?
+  ideaId     String?
+  // "ok" | "partial" | "failed"
+  status     String   @default("ok")
+  // ScanResult.facts (ProviderFact[]) — derived facts only, never raw
+  // API responses. Shape defined in lib/upgrade-scanner/types.ts.
+  factsJson  Json
+  // ScanResult.errors — human-readable, no secrets (sanitised by
+  // sanitiseErrorMessage in lib/upgrade-scanner/index.ts).
+  errors     Json     @default("[]")
+  // Counters from summariseLog(log) — read/skip/redact/error tallies.
+  // The full per-entry log lives in UpgradeScanLogEntry.
+  logCounts  Json     @default("{}")
+  startedAt  DateTime
+  finishedAt DateTime
+  createdAt  DateTime @default(now())
+
+  project           Project?              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  idea              Idea?                 @relation("IdeaUpgradeScanRuns", fields: [ideaId], references: [id], onDelete: Cascade)
+  // Idea.upgradeScanRunId points BACK to this row (one-to-one for the
+  // "current/most-recent" scan on an idea). Multiple historical scan
+  // runs can exist for one idea via the `ideaId` FK; `upgradeScanRunId`
+  // names which one is "current".
+  ideaAsCurrentScan Idea?                 @relation("IdeaUpgradeScan")
+  connections       ProviderConnection[]
+  logEntries        UpgradeScanLogEntry[]
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([ideaId, createdAt(sort: Desc)])
+}
+
+// Per-action audit trail. Every read / skip / redact / error decision
+// the scanner made gets a row here so the user can re-inspect any past
+// scan in detail.
+model UpgradeScanLogEntry {
+  id       String   @id @default(cuid())
+  runId    String
+  ts       DateTime
+  // "github" | "vercel"
+  provider String
+  // e.g. "package.json", "deployments:timestamps", "field:env.STRIPE_SECRET_KEY"
+  target   String
+  // "read" | "skip" | "redact" | "error"
+  action   String
+  reason   String?
+
+  run UpgradeScanRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, ts])
+  @@index([runId, action])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BookOrder — one-time book purchase ledger (separate from Subscription/Invoice
+// because the book is a one-shot product, not a recurring SaaS plan).
+//
+// Lifecycle:
+//   1. Buyer clicks /buy-book → /api/billing/book/start → Razorpay payment link
+//   2. Razorpay sends payment_link.paid → /api/billing/book/webhook
+//   3. Webhook creates BookOrder row + emails buyer with signed download link
+//   4. Buyer clicks link → /api/billing/book/download streams the PDF
+//
+// The signed token (HMAC) carries orderId + expiry, so /download can verify
+// without a DB lookup, but we still record the row here for support / refund
+// reconciliation / sales reporting.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BookWaitlistSubscriber — pre-launch interest list for The Solo SaaS Playbook.
+// Captures email + optional context BEFORE the May 5 2026 launch so we can:
+//   1. Send the launch-day email when the book goes live (+ early-bird discount).
+//   2. Trickle-drip 2-3 educational emails between sign-up and launch.
+//   3. Measure top-of-funnel demand by source (twitter / producthunt / direct).
+//
+// This is intentionally separate from BookOrder — a subscriber is NOT a buyer.
+// On launch day, an automation matches subscriber.email → BookOrder.email and
+// flags those who converted vs those who need a follow-up nudge.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SABHA — autonomous AI company orchestration
+// ═════════════════════════════════════════════════════════════════════════════
+// Sabha is the growth engine that lets each plan-my-saas user run their own
+// AI workforce. Mission, goals, agents (with role/budget/governance), tickets,
+// cost-controlled execution. Patterns ported from Paperclip (paperclipai/paperclip,
+// MIT) — see SABHA-MASTER-PLAN.md and sabha/docs/paperclip-port-plan.md.
+//
+// Phase A foundation (this section):
+//   1. SabhaCompany           — 1:1 with Workspace (lazy-created)
+//   2. SabhaAgent             — AI employee with role, budget, sandbox profile
+//   3. SabhaAgentApiKey       — bearer token for agent-as-actor auth
+//   4. SabhaCompanyMembership — user/agent → company role
+//   5. SabhaInvite            — onboard collaborators
+//   6. SabhaPermissionGrant   — scope-aware RBAC
+//   7. SabhaProject           — issue container (separate from plan-my-saas Project)
+//   8. SabhaGoal              — hierarchical goal tree (mission → goals → issues)
+//   9. SabhaIssue             — atomic work unit with atomic-checkout fields
+//  10. SabhaActivityLog       — append-only audit (every mutation logged)
+//
+// Phase B+ models (heartbeat, runs, approvals, cost events, secrets, routines)
+// added in later phases per port plan.
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SABHA SECRETS VAULT — Claude-AI-grade encrypted credential store
+// ═════════════════════════════════════════════════════════════════════════════
+// Plaintext values NEVER live in the DB. Encryption: AES-256-GCM with a master
+// key from SABHA_MASTER_ENCRYPTION_KEY env var (32 bytes hex). Decryption only
+// happens server-side at execution time, scoped to a single tool call.
+//
+// Capability gating (default-deny for agents):
+//   - toolGrants[]   — only listed MCP tool names may decrypt this secret
+//   - agentGrants[]  — empty = any agent in company; non-empty = whitelist
+//
+// Every CREATE / READ / ROTATE / DELETE / DENIED operation is recorded in
+// SabhaSecretAccess (separate from SabhaActivityLog because it's high-volume
+// and security-critical with its own retention/audit needs).
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SABHA APPROVALS — human gate for high-trust agent actions
+// ═════════════════════════════════════════════════════════════════════════════
+// When an agent run would do something risky (budget overage, destructive
+// platform write, sending external email to a 3rd party, calling a privileged
+// tool), the runner pauses the run and creates a SabhaApproval row. The
+// workspace owner sees it on the dashboard + gets an email; APPROVED → run
+// resumes (next cron tick re-enqueues), REJECTED → run permanently fails.
+//
+// Approvals expire after 24h (configurable). Stale PENDING approvals
+// auto-expire via cron and the originating run is failed with reason
+// "approval_expired".
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SABHA HEARTBEAT ENGINE — DB-backed wakeup queue + atomic checkout
+// ═════════════════════════════════════════════════════════════════════════════
+// Pattern ported from Paperclip:
+//   - SabhaAgentWakeupRequest: coalescable wake signals (cron, ticket assign,
+//     comment mention, manual). Multiple PENDING wakes for same agent dedup
+//     into one run.
+//   - SabhaHeartbeatRun: atomic checkout via UPDATE...WHERE...RETURNING with
+//     SKIP LOCKED. Holds full execution state: provider, tokens, cost, output
+//     (already scanForLeaks-redacted), tool calls, error, retry chain.
+//   - SabhaHeartbeatRunEvent: append-only streaming log for live UI updates.
+//
+// Orphan recovery: claimedAt + expiresAt. A claimed run that didn't complete
+// before expiresAt is requeued by the orphan-recovery cron.
+//
+// Cron polls every 60s in production (Vercel Cron) or via local poll loop
+// in dev (npm run dev:heartbeat — future).
+
+// ─────────────────────────────────────────────────────────────────────────
+// SabhaRoutine — non-cron wake sources.
+//
+// Cron triggers stay on the agent (`agent.heartbeatCron`); routines cover
+// the cases where an external system (or a one-shot API call from the
+// owner) needs to wake an agent. Two trigger kinds:
+//
+//   WEBHOOK — Sabha exposes a per-routine URL with a shared secret.
+//             External services (GitHub, Stripe, n8n, anything) POST to
+//             the URL with a payload; Sabha enqueues a wake.
+//   API     — Owner-only "run this agent now" trigger from the dashboard
+//             or programmatic SDK use (cookie-auth, no secret needed).
+//
+// Each fire creates a SabhaAgentWakeupRequest with reason templated from
+// `reasonTemplate` ("{{trigger}}" placeholder gets the trigger source).
+// ─────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────────
+// SabhaSkill — runtime-injected agent capabilities.
+//
+// Skills are markdown blobs that get appended to an agent's system prompt
+// at run time, under a `## Skills` section. They're how an operator gives
+// agents new capabilities WITHOUT retraining the model or changing the
+// jobDescription. Use cases:
+//
+//   - "Customer voice" — a brand-tone primer the support lead pulls into
+//     every reply.
+//   - "Pricing matrix" — a table the growth lead references when proposing
+//     experiments so it doesn't hallucinate prices.
+//   - "Deploy runbook" — step-by-step playbook the CTO follows when
+//     a feature is ready to ship.
+//
+// Granular per-agent: a skill is granted to specific agents via agentIds.
+// An empty agentIds array means the skill exists but isn't injected
+// anywhere yet.
+//
+// Soft-deletable + auditable like every other Sabha entity.
+// ─────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────
+// SabhaQuotaWindow — rolling spend caps.
+//
+// "Agent X can spend ≤ 500 credits per 24h" or "company total ≤ 5000 in
+// any rolling 7d window". Hard guardrails on top of the existing monthly
+// budget — useful for catching runaway loops that would burn the cap in
+// hours, or capping a specific agent that's been told to "experiment
+// freely".
+//
+// The runner checks every quota before dispatching:
+//   1. Sum creditsCost on SabhaHeartbeatRun for the scoped agent (or
+//      company-wide) within the rolling window.
+//   2. If sum >= capCredits, refuse the run + audit `quota.blocked`.
+//
+// Scope is either-or:
+//   - agentId set      → per-agent quota
+//   - agentId null     → company-wide quota
+//
+// Multiple windows can stack (e.g. 24h + 7d on the same agent).
+// ─────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// IDEA VALIDATION (pre-Project)
+// ─────────────────────────────────────────────
+//
+// An Idea is the seed before a Project. Users can validate multiple ideas
+// (some get killed by the report, some get promoted). One Idea optionally
+// promotes to one Project; one Project belongs to at most one Idea.
+//
+// Lifecycle: draft → intake_complete → quick_running → quick_done →
+//            full_running → full_done → promoted | abandoned
+//
+// Full spec: docs/idea-validation/01-DATA-MODEL.md
+
+model Idea {
+  id          String @id @default(cuid())
+  workspaceId String
+  userId      String
+
+  // ── Kind discriminator (added 2026-05-16) ───────────────
+  // "new"     — greenfield SaaS idea, runs 22-section catalog
+  // "upgrade" — existing-product v2/v3 analysis, runs U.1–U.5 catalog
+  // Spec: docs/idea-validation/10-UNIFIED-ENTRY-FLOW.md §3 + 11-UPGRADE-WORKFLOW.md
+  kind String @default("new")
+
+  // ── Title (added 2026-05-16) ───────────────────────────
+  // 4-7 word auto-generated label populated by the 1-shot title generator
+  // after the first validation run. Editable by the user. Used in
+  // directory rows instead of a truncated rawInput.
+  title String? @db.VarChar(160)
+
+  // ── Intake ──────────────────────────────────────────────
+  // First textbox dump from user. Min 40 chars enforced at API layer.
+  rawInput      String @db.Text
+  // Conversational follow-up answers (3-5 turns). Shape diverges by `kind`:
+  //   kind="new":     { targetUser, geography, founderAdvantage?, budget?, timeline?, competitorWatch? }
+  //   kind="upgrade": { github?, publicRepo?, liveUrl?, upgradeGoal, goalDimensions?, mustKeep?, mustChange?, budget?, timeline? }
+  // Full type definitions in src/lib/idea-validation/types.ts.
+  intakeAnswers Json   @default("{}")
+
+  /// What the model understood from the founder's words and their attached
+  /// files, written back in structured form and shown to them BEFORE anything
+  /// is generated from it.
+  ///
+  /// The thirty sections all descend from one reading of the idea. If that
+  /// reading is wrong — wrong buyer, wrong job, a constraint missed — every
+  /// section is confidently wrong in the same direction, and the founder only
+  /// finds out at the verdict, after paying for it. This is the checkpoint
+  /// where that is cheap to catch.
+  ///
+  /// Shape: see `IdeaUnderstanding` in src/lib/idea-validation/understanding.ts.
+  /// Null until the step has run.
+  understanding Json?
+
+  /// Shelved by the founder, not deleted. Stays out of the active list, keeps
+  /// its report, and comes back whole on restore.
+  ///
+  /// This is a different thing from `deletedAt`, and it used to be the same
+  /// thing: the menu said "Archive" and set `deletedAt`, which meant the purge
+  /// cron would eventually destroy work the founder had only put aside. An
+  /// archive nothing collects is the point of an archive.
+  archivedAt DateTime?
+
+  /// How many times the reading has been generated for this record.
+  ///
+  /// Each generation re-reads every attached file, and a 293 KB PDF is ~343k
+  /// input tokens — about $1 a call. The endpoint is rate-limited per minute,
+  /// which bounds a burst but not a total: someone could sit on "read it
+  /// again" all day. This is the lifetime ceiling that closes that.
+  understandingRuns Int @default(0)
+
+  /// Set when the founder says the reading above is right. Downstream
+  /// generators prefer a confirmed understanding over the raw text, because a
+  /// confirmed one has been read by the person who knows the answer.
+  ///
+  /// Cleared whenever the understanding is regenerated, so a revision always
+  /// has to be re-confirmed rather than inheriting the previous approval.
+  understandingConfirmedAt DateTime?
+
+  // ── State machine ───────────────────────────────────────
+  status String @default("draft")
+  /// Whose key the run in progress uses: "user" when the founder runs it on
+  /// their own AI key (AiProviderKey), null for ours. The stuck-run watchdog
+  /// reads it so a resumed run stays on the founder's key and price.
+  runKeySource String?
+
+  // ── Quick Check (5 sections, 100 credits, free-tier accessible) ─
+  quickReport         Json?
+  quickRunAt          DateTime?
+  quickCreditsCharged Int?
+
+  // ── Full Validation Report (22 sections, 1200 credits, paid only) ─
+  fullReport         Json?
+  fullRunAt          DateTime?
+  fullVersion        Int       @default(1)
+  fullCreditsCharged Int?
+
+  // ── Verdict (top-level summary) ─────────────────────────
+  // BUILD_NOW | BUILD_WITH_PIVOT | RECONSIDER | DO_NOT_BUILD
+  verdict      String?
+  verdictScore Int?
+  verdictBlurb String? @db.Text
+  // Brutal-but-kind 5-7 sentence honest assessment. User can toggle to
+  // "kind version" via UI; both versions stored when generated.
+  roastText    String? @db.Text
+
+  // ── Public share (Sprint 6.5) ───────────────────────────
+  // Read-only public report at /r/[shareToken]. Optional password gate
+  // (bcrypt hash) for "send to investors but not the public web" use.
+  // shareToken stays stable when password is added/removed; founder can
+  // explicitly rotate it via the share modal to break old links.
+  shareEnabled      Boolean   @default(false)
+  shareToken        String?   @unique
+  sharePasswordHash String?
+  shareEnabledAt    DateTime?
+  shareViews        Int       @default(0)
+
+  // ── Promotion to Project ────────────────────────────────
+  promotedAt DateTime?
+  projectId  String?   @unique
+
+  // ── Re-run / version chain ──────────────────────────────
+  // When a founder re-validates an idea (intake changes, market shifted,
+  // wants a fresh take), we create a NEW Idea row and link it to its
+  // predecessor here. Old Idea stays read-only as historical record;
+  // new Idea is the canonical "current" view. UI renders a version
+  // selector when a chain exists. NULL = original (no predecessor).
+  supersededByIdeaId String? @unique
+  supersedesIdea     Idea?   @relation("IdeaSupersedes", fields: [supersededByIdeaId], references: [id], onDelete: SetNull)
+  supersededBy       Idea?   @relation("IdeaSupersedes")
+
+  // ── In-idea report versioning (added 2026-09, replaces cloning) ─────────
+  // Project-style per-section version history lives WITHIN a single Idea now.
+  // Re-validating no longer clones the Idea into a new row — it opens a new
+  // IdeaReportVersion in place. `currentReportVersionId` points at the version
+  // the report currently renders. NULL until the first version snapshot is
+  // taken (backfilled to v1 for existing ideas). The `supersededByIdeaId`
+  // chain above is retained for historical ideas but no longer written to.
+  currentReportVersionId String?
+
+  // ── Upgrade scan link (added 2026-05-16, kind="upgrade" only) ─
+  // Set when an upgrade-kind idea has run the sandboxed scanner. Null for
+  // greenfield ideas (kind="new") and for upgrade ideas pre-scan. On
+  // promotion to Project, the UpgradeScanRun row has its ideaId cleared
+  // and projectId set — the scan history follows the Project, not the
+  // soft-deleted Idea. Spec: 01-DATA-MODEL.md §Schema delta.
+  upgradeScanRunId String?         @unique
+  upgradeScan      UpgradeScanRun? @relation("IdeaUpgradeScan", fields: [upgradeScanRunId], references: [id], onDelete: SetNull)
+
+  // ── Lifecycle ───────────────────────────────────────────
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  // Soft-delete. Ideas inactive >90d auto-archived (cron); users can
+  // restore from "Show archived" filter.
+  deletedAt DateTime?
+
+  workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  project             Project?             @relation("ProjectFromIdea", fields: [projectId], references: [id], onDelete: SetNull)
+  sections            IdeaSection[]
+  reportVersions      IdeaReportVersion[]  @relation("IdeaReportVersions")
+  sources             IdeaSource[]
+  // Idea-scoped provider connections + scan runs (kind="upgrade" only).
+  // Both arrays empty for kind="new". On promotion, rows migrate forward
+  // to the new Project — see /api/ideas/[id]/promote.
+  providerConnections ProviderConnection[]
+  upgradeScanRuns     UpgradeScanRun[]     @relation("IdeaUpgradeScanRuns")
+
+  @@index([workspaceId, status, updatedAt(sort: Desc)])
+  // Added 2026-05-16 for fast directory filtering by kind. Includes status
+  // so the "show only upgrade in progress" filter is a single-index hit.
+  @@index([workspaceId, kind, status, updatedAt(sort: Desc)])
+  @@index([userId])
+  @@index([promotedAt])
+  @@index([deletedAt])
+}
+
+// Per-section storage. Streaming generation upserts these as each section
+// completes; UI subscribes via SSE and renders incrementally. Critic layer
+// can score per section and re-run failed ones independently.
+
+model IdeaSection {
+  id         String @id @default(cuid())
+  ideaId     String
+  // From the 22-section catalog. Keys like "problem-validation",
+  // "tam-sam-som", "legal-regulatory". See docs/idea-validation/02-SECTION-CATALOG.md
+  sectionKey String
+  phase      Int // 1-5
+  // "quick" (5-section free tier) or "full" (22-section paid)
+  tier       String
+
+  // pending | running | complete | failed | skipped
+  status  String  @default("pending")
+  // True when an intake/context edit changed an input this section depends on
+  // AFTER it already completed. The section keeps its old content (still shown)
+  // but is flagged "inputs changed — re-run" so the founder can regenerate just
+  // the affected sections instead of re-validating the whole idea. Cleared when
+  // the section is re-run. See sectionsAffectedBy() in ideas/[id]/route.ts.
+  stale   Boolean @default(false)
+  // Section-specific structured output. Schema varies per sectionKey.
+  content Json?
+  rawText String? @db.Text // narrative for export
+
+  // Critic / quality
+  qualityScore Float? // 0.0-1.0
+  criticNotes  String? @db.Text
+  retries      Int     @default(0) // capped at 1
+
+  // Token accounting
+  inputTokens  Int?
+  outputTokens Int?
+  modelUsed    String?
+
+  startedAt   DateTime?
+  completedAt DateTime?
+  errorMsg    String?   @db.Text
+
+  // Points at the IdeaSectionVersion whose snapshot is mirrored into the
+  // denormalized `content`/`rawText` above. NULL for legacy rows until
+  // backfilled. Kept as a plain id (not a Prisma relation) to avoid a
+  // circular required-relation between section and its versions.
+  currentVersionId String?
+
+  idea      Idea                 @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  citations IdeaSource[]
+  versions  IdeaSectionVersion[]
+
+  @@unique([ideaId, sectionKey])
+  @@index([ideaId, phase])
+  @@index([status])
+}
+
+// Immutable snapshot of one section's output at one point in time. A new row
+// is written on every run of that section — first validation, targeted re-run,
+// or full re-validate — so nothing is ever overwritten and history is
+// browsable. IdeaSection.content is a denormalized mirror of the CURRENT
+// version (pointed to by IdeaSection.currentVersionId) so existing readers
+// need zero changes. Mirrors the project-side *Version models.
+model IdeaSectionVersion {
+  id            String @id @default(cuid())
+  ideaSectionId String
+  // Denormalized for fast idea-scoped queries + manifest resolution.
+  ideaId        String
+  sectionKey    String
+  // "v1", "v2", … — monotonic per section.
+  versionTag    String
+
+  // The snapshot itself (same shape as IdeaSection.content at write time).
+  content      Json?
+  rawText      String? @db.Text
+  qualityScore Float?
+  criticNotes  String? @db.Text
+
+  // Token + model accounting for this specific run.
+  inputTokens  Int?
+  outputTokens Int?
+  modelUsed    String?
+
+  // Why this version exists: "run" (initial), "rerun" (targeted affected
+  // block), "revalidate" (full re-validate), "edit" (founder refine).
+  reason    String   @default("run")
+  createdAt DateTime @default(now())
+
+  section IdeaSection @relation(fields: [ideaSectionId], references: [id], onDelete: Cascade)
+
+  @@index([ideaSectionId, createdAt])
+  @@index([ideaId, sectionKey])
+}
+
+// Report-level version — the thing the founder switches between in the UI.
+// Groups a set of section snapshots into one coherent "version of the whole
+// report". `manifest` maps sectionKey → IdeaSectionVersion.id, so viewing a
+// past version renders the exact section snapshots that made it up. Created on
+// the first full run (v1 "Original") and on every re-validate / targeted
+// re-run thereafter, all within the SAME Idea — no more clone-into-new-row.
+model IdeaReportVersion {
+  id         String  @id @default(cuid())
+  ideaId     String
+  // "v1", "v2", … — monotonic per idea.
+  versionTag String
+  // Human label shown in the switcher, e.g. "Original",
+  // "Re-validated · 31 Aug", "Targeted re-run · 1 Sep".
+  label      String
+  // "initial" | "revalidate" | "rerun".
+  reason     String  @default("initial")
+  // { [sectionKey]: ideaSectionVersionId } snapshot manifest.
+  manifest   Json    @default("{}")
+  note       String? @db.Text
+
+  createdAt DateTime @default(now())
+
+  idea Idea @relation("IdeaReportVersions", fields: [ideaId], references: [id], onDelete: Cascade)
+
+  @@unique([ideaId, versionTag])
+  @@index([ideaId, createdAt])
+}
+
+// Every claim that needs a source. Stored separately so we can audit, dedupe
+// across reports, recheck URL liveness, and surface broken links to founders.
+
+model IdeaSource {
+  id        String  @id @default(cuid())
+  ideaId    String
+  sectionId String?
+
+  url        String?
+  title      String?
+  domain     String?
+  // url | study | dataset | interview | founder | calculation | industry-knowledge
+  sourceType String
+  // 200-char excerpt. Stored even if URL dies, so credibility persists.
+  quote      String? @db.Text
+  claim      String? @db.Text
+
+  // Liveness — daily cron rechecks; surfaces dead URLs in UI with warning.
+  fetchedAt     DateTime?
+  lastCheckedAt DateTime?
+  isAlive       Boolean   @default(true)
+  httpStatus    Int?
+
+  createdAt DateTime @default(now())
+
+  idea    Idea         @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  section IdeaSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+
+  @@index([ideaId])
+  @@index([url])
+  @@index([domain])
+  @@index([isAlive, lastCheckedAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TutorialVideo — Growth-engine "Demo Recorder" (v1).
+//
+// User submits a URL + step path + (encrypted) demo credentials. A background
+// worker spins up Puppeteer, navigates the path, records a 60s MP4, runs
+// Claude over the timeline + project context to generate a narration script,
+// hits TTS for the voiceover, and FFmpeg-composes the final video.
+//
+// Lifecycle: queued → recording → scripting → narrating → composing → ready
+//                       (or failed at any stage; failureReason set)
+//
+// Credentials are encrypted at rest using BOOK_DOWNLOAD_SECRET. They're
+// purged automatically 7 days after the job completes (cron job).
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// SAFETY GATE (OTP-based confirmation for irreversible operations)
+// ─────────────────────────────────────────────
+//
+// Inspired by Pocket OS post-mortem (2026-05): a single AI agent action
+// deleted production database + backups in 9 seconds. The principle: any
+// irreversible action MUST require explicit out-of-band confirmation,
+// regardless of whether the actor is a human admin, an AI agent (Nova /
+// Sabha / idea-validation), or me (the dev assistant) running shell commands.
+//
+// Flow:
+//   1. Caller (UI, agent, CLI) requests permission for an action via
+//      POST /api/safety/request → SafetyOtp row created + email sent
+//   2. Admin reads the email, types the 6-digit code into the verify form
+//      → POST /api/safety/verify → SafetyOtp marked used, SafetyApproval
+//      row created with a one-time token
+//   3. Caller passes the approval token to the destructive endpoint via
+//      header / body. Endpoint calls requireSafetyApproval(token, action)
+//      which consumes the row.
+//
+// Tokens expire (default 5 min for OTP, 10 min for approval). Single-use.
+// Audit trail: both rows are kept forever for compliance review.
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SEO — Search Console ingestion (Phase 1)
+//
+// One row per day × page × query, pulled from the Google Search Console API
+// by /api/cron/search-console-sync. This is the only source of impression,
+// CTR and average-position data; GA4 cannot answer "which query, which page,
+// what position", which is the question that decides what to publish next.
+//
+// Why `rowKey` instead of a plain composite unique: a Postgres btree index
+// row caps around 2.7KB, and both `page` (full URL) and `query` are
+// user-shaped strings with no real length bound. Hashing the tuple keeps the
+// uniqueness guarantee without a length ceiling, and the readable columns
+// stay alongside for querying.
+//
+// Dimensions deliberately stop at page+query. Adding country and device
+// multiplies row count by roughly an order of magnitude for reports nobody
+// has asked for yet; both can be added later without reshaping what exists.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ---------------------------------------------------------------------------
+// First-party traffic
+// ---------------------------------------------------------------------------
+
+/// One page view, recorded only for visitors who accepted analytics cookies.
+///
+/// Search Console says how people arrived. This says what happened next --
+/// which page they landed on, where they came from, whether they stayed for a
+/// second page. Neither answers the other's question, which is why both exist.
+///
+/// Held for 90 days and then deleted by the rollup cron. PageViewDaily keeps
+/// the counts forever, so the history survives without the raw rows: a table
+/// of individual visits is the part worth being careful with, and after three
+/// months it can answer nothing the daily rollup cannot.
+///
+/// Contains no IP address and no durable identifier -- see lib/analytics/visitor.ts
+/// for why visitorHash is deliberately useless the day after it is written.
+
+/// One row per path per day: the permanent record.
+///
+/// Written by the rollup cron from PageView before the raw rows are purged.
+/// Every traffic question that matters a year from now -- is this page growing,
+/// did that rewrite help, which posts still earn readers -- is answerable from
+/// here.
+
+/// Which URLs have been announced to IndexNow, and when.
+///
+/// IndexNow tells Bing, Yandex, Naver and Seznam that a page exists the
+/// moment it ships, turning indexing latency from weeks into minutes. Google
+/// does not consume it, but Bing's index feeds DuckDuckGo and several AI
+/// search products, so it is the cheapest distribution we have.
+///
+/// It was a manual command nobody could run at the right moment -- and it
+/// submitted a hardcoded list of nine URLs written in April, so nothing
+/// published afterwards was ever announced at all. This table is what lets a
+/// scheduled job work out which URLs are new without asking anyone.
+///
+/// Not a log: one row per URL, updated in place. The question it answers is
+/// "has this been announced", not "how many times".
+
+/// A search term the Trend Radar watches (/admin/trends).
+///
+/// The radar exists for two jobs: letting the team see where interest is
+/// moving, and surfacing new idea candidates. Interest is not proof anyone
+/// pays -- a candidate still has to pass docs/ideas/evidence-review.md before
+/// it becomes a published idea.
+///
+/// Paused rather than deleted: a keyword's snapshot history is the valuable
+/// part, and it should survive someone deciding to stop watching.
+
+/// One measurement of one keyword from one source. Append-only: history is
+/// what turns a number into a trend.
+
+/// A possible new idea surfaced by the radar or added by hand.
+///
+/// Status flow: new -> researching -> approved | rejected. "approved" means
+/// the evidence review passed and the idea can be written into a directory;
+/// rejecting requires a reason so the same dead end is not researched twice.
+
+/// What a third-party service's official documentation obliges an app to do —
+/// read by the blueprint engine (src/lib/services/research.ts), shared by every
+/// project that uses the service, refreshed by the service-docs-refresh cron.
+/// Every obligation carries its source URL and a verbatim quote.
+model ServiceDocDigest {
+  id              String   @id @default(cuid())
+  /// Catalog key ("stripe", "google-signin") or "custom:<slug>" for an uncatalogued service.
+  serviceKey      String   @unique
+  serviceName     String
+  /// ServiceObligation[] — see src/lib/services/types.ts.
+  obligations     Json
+  /// [{ url, ok }] — the official pages read.
+  sources         Json     @default("[]")
+  officialDomains Json     @default("[]")
+  model           String?
+  /// ready | failed
+  status          String   @default("ready")
+  error           String?
+  refreshedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([refreshedAt])
+}
+
+/// An error the founder's app reported, grouped by cause (Sabha › Errors,
+/// lib/sabha/ops/errors.ts). Aggregated, never one row per event: a count,
+/// first and last seen, the latest sample, and the last few occurrences — so
+/// a noisy bug can't grow the table. The text comes from the founder's users'
+/// requests: it is data, and the Ops agent is told so.
