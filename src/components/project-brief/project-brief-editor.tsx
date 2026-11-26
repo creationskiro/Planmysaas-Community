@@ -78,7 +78,7 @@ export function ProjectBriefEditor({ value, onChange, busy, showIdentity = true 
         </div>
         <div>
           <FieldLabel hint="The first place it sells; add where it expands next, e.g. “Poland, later Central and Eastern Europe”.">Primary market</FieldLabel>
-          <Input value={value.geoMarket} onChange={e => set("geoMarket", e.target.value)} placeholder="e.g. India" className="h-9 text-[13px]" />
+          <Input value={value.geoMarket} onChange={e => set("geoMarket", e.target.value)} placeholder="e.g. Global, United States, Germany" className="h-9 text-[13px]" />
         </div>
       </BriefCard>
 
@@ -89,7 +89,7 @@ export function ProjectBriefEditor({ value, onChange, busy, showIdentity = true 
       <BriefCard title="Connections and what you already have" hint="Named tools the app must connect to get their official rules read and followed.">
         <div>
           <FieldLabel>Must integrate with</FieldLabel>
-          <ListEditor value={value.integrations} onChange={v => set("integrations", v)} placeholder="e.g. Google Calendar, WhatsApp, Razorpay" />
+          <ListEditor value={value.integrations} onChange={v => set("integrations", v)} placeholder="e.g. Google Calendar, WhatsApp, Stripe" />
         </div>
         <div>
           <FieldLabel>Already have</FieldLabel>

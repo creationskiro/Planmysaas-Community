@@ -40,7 +40,7 @@ export const SYSTEM_SKILL_SEEDS: SkillSeed[] = [
       "After it lands as a draft, summarise the cuts you made vs. the current feature spec.",
     ].join("\n"),
     argSchema: [
-      { name: "mvpContext", label: "MVP constraints", type: "text", required: true, placeholder: "e.g. solo founder, 6 weeks, no paid ads, must hit Razorpay launch", default: "Solo founder; 6-week runway; must launch with payments + a single core flow." },
+      { name: "mvpContext", label: "MVP constraints", type: "text", required: true, placeholder: "e.g. solo founder, 6 weeks, no paid ads, must launch with payments live", default: "Solo founder; 6-week runway; must launch with payments + a single core flow." },
     ],
   },
   {

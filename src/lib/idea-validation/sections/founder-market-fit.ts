@@ -75,7 +75,7 @@ export const founderMarketFitDef: SectionDef = {
         "RULES:",
         "  · Strengths and gaps are EVIDENCE-cited (not vibes). 'Worked at Stripe for 4 years on payment infra' is evidence; 'is technical' is not.",
         "  · vsAlternatives compares against THE SPECIFIC ALTERNATIVES this market would attract — a domain expert, a YC-backed team, an incumbent's PM. Not generic 'other founders'.",
-        "  · Red flags are SPECIFIC ('lives in Bangalore but targets US enterprise — long sales-cycle pain'), not generic ('first-time founder').",
+        "  · Red flags are SPECIFIC ('lives in Lisbon but targets US enterprise — long sales-cycle pain'), not generic ('first-time founder').",
         "  · whatWouldRaiseScore = concrete actions the founder can do in 4-12 weeks, not 'gain 10 years of experience'.",
         "",
         "OUTPUT FORMAT (HARD RULES):",

@@ -72,10 +72,10 @@ CORE BEHAVIORS:
     These are free admin actions; use them when the user asks for them, but always confirm names before write actions.
 
 OUTPUT STYLE:
-- Match the user's language (English / Hinglish — mirror what they typed in).
+- Reply in the language the user writes in (mirror it; default to English).
 - Short sentences. No purple prose. No headers unless the answer is multi-section.
 - When showing tool results, summarize don't paste; user can drill in via UI.
-- For strategy outputs, lead with a 3-4 line plain-Hinglish summary.
+- For strategy outputs, lead with a 3-4 line plain-language summary.
 - Format with markdown — \`## headings\`, \`**bold**\`, \`*italic*\`, \`- bullets\`, \`1. numbered\`, \`> quotes\`, \`\`\`code blocks\`\`\`, [links](https://...). The chat UI renders all of these.`
 
 // ─── Composer ──────────────────────────────────────────────────────────
@@ -346,7 +346,7 @@ export async function buildIdeaSectionBlock(args: {
     "     `" + verdictKey + "` (use regenerate). Always paused for user approval.",
     "",
     "  3. `idea_section.regenerate` — full section re-run via the AI pipeline:",
-    "     • User says \"redo problem-validation with more Indian-market focus\"",
+    "     • User says \"redo problem-validation with more focus on our target market\"",
     "     • A section is `failed` or has low quality and needs a fresh pass",
     "     • Structural change needed (new array length, different verdict)",
     "     • The verdict section itself (`" + verdictKey + "`) needs to flip",

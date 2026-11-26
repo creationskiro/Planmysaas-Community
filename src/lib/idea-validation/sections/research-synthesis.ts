@@ -41,8 +41,8 @@ export const researchSynthesisSchema = z.object({
   confidence: z.enum(["low", "medium", "high"]).catch("medium"),
 
   /** The single strongest opportunity. NOT "AI tax software" — instead
-   *  "Indian creators paying ₹25K to CAs for poor service = $4M ARR
-   *  serviceable at ₹2,499/yr per user, defensible via DTAA automation". */
+   *  "freelance creators paying $300/yr to accountants for poor service =
+   *  $4M ARR serviceable at $30/yr per user, defensible via tax-treaty automation". */
   strongestOpportunity: z.string().min(40).max(8000),
 
   /** Which slice of the market to win FIRST. Specific persona + geography +

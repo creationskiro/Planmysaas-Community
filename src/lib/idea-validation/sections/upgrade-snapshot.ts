@@ -100,7 +100,7 @@ export const upgradeSnapshotDef: SectionDef = {
         "STYLE RULES:",
         "- productOneLiner: literally 'X for Y, with Z' shape. No fluff like 'innovative platform'.",
         "- productLongDescription: 4-6 sentences. What it is, who uses it, how they use it, what it charges (if known).",
-        "- currentPositioningGuess: 1-2 sentences on where it sits in its category (e.g., 'mid-market alternative to Linear for Indian startups').",
+        "- currentPositioningGuess: 1-2 sentences on where it sits in its category (e.g., 'mid-market alternative to Linear for European startups').",
         "",
         "OUTPUT FORMAT (HARD RULES):",
         "- Return ONLY a JSON object. No prose before/after. No fences. Raw {...}.",

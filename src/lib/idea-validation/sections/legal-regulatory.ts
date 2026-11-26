@@ -57,7 +57,7 @@ function detectJurisdictionsFromIntake(intake: IntakeAnswers): Jurisdiction[] {
   if (/(india|bharat|in[- ])/.test(geo)) out.push("India")
   if (/(singapore|sg)/.test(geo)) out.push("Singapore")
   if (/(global|worldwide|international)/.test(geo)) {
-    out.push("US", "EU", "India") // most common large markets
+    out.push("US", "EU", "UK") // largest SaaS regulatory regimes; India only when named
   }
   // Default to US if we couldn't detect — that's where most SaaS ideas
   // assume regulatory exposure first.
