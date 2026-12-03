@@ -391,11 +391,11 @@ export default function PublicShareSection({ projectId }: { projectId: string })
                 <textarea value={state.founderBio ?? ""} maxLength={1000} rows={2}
                   onChange={(e) => setState({ ...state, founderBio: e.target.value })}
                   onBlur={() => update({ founderBio: state.founderBio ?? "" })}
-                  placeholder="e.g. 12 years in payments. Built Razorpay's reconciliation engine. Solo founder, India."
+                  placeholder="e.g. 12 years in payments. Built a fintech's reconciliation engine. Solo founder, remote."
                   style={{ ...inputSx, resize: "vertical", minHeight: 50 }} />
               </Field>
 
-              <Field label="Ask amount" hint="Optional. e.g. '$500K seed' or '₹4 Cr pre-seed'.">
+              <Field label="Ask amount" hint="Optional. e.g. '$500K seed' or '€400K pre-seed'.">
                 <input value={state.investorAskAmount ?? ""} maxLength={100}
                   onChange={(e) => setState({ ...state, investorAskAmount: e.target.value })}
                   onBlur={() => update({ investorAskAmount: state.investorAskAmount ?? "" })}

@@ -293,7 +293,7 @@ Use the exported data to:
           >
             <div style={{ padding: "14px 16px", backgroundColor: "rgba(255,122,0,0.06)", border: "1px solid rgba(255,122,0,0.22)", borderRadius: 10, marginBottom: 12 }}>
               <p style={{ fontSize: 11, color: C.muted, lineHeight: 1.6, margin: 0 }}>
-                Write anything Nova should always know about you: target market ("Indian SMBs, not US"), stack preferences ("Svelte over React, Supabase over Firebase"), forbidden patterns ("no Python, no microservices until 10k MAU"), tone ("casual, not corporate"). Max 4,000 characters. Plain text, no formatting needed.
+                Write anything Nova should always know about you: target market ("European SMBs, not US enterprise"), stack preferences ("Svelte over React, Supabase over Firebase"), forbidden patterns ("no Python, no microservices until 10k MAU"), tone ("casual, not corporate"). Max 4,000 characters. Plain text, no formatting needed.
               </p>
             </div>
             <Field label="Your durable notes">
@@ -304,9 +304,9 @@ Use the exported data to:
                 onChange={e => setFounderNotes(e.target.value.slice(0, 4000))}
                 placeholder={[
                   "Examples:",
-                  "• Target: Indian B2B SMBs (10-50 employees), not US enterprise",
+                  "• Target: B2B SMBs (10-50 employees) in Europe and North America, not enterprise",
                   "• Stack: Next.js + Prisma + Postgres + Tailwind — never suggest Rails or Django",
-                  "• Pricing: everything INR-first, USD is secondary",
+                  "• Pricing: USD list prices, local currency only where the market expects it",
                   "• Tone: casual founder voice, zero buzzwords",
                   "• Constraints: solo founder, no team — every suggestion must be 1-person doable",
                 ].join("\n")}
@@ -399,7 +399,7 @@ Use the exported data to:
                 type="text"
                 value={brandCompanyName}
                 onChange={e => setBrandCompanyName(e.target.value.slice(0, 120))}
-                placeholder="e.g. Sharma Agency — Vibe Code Studio"
+                placeholder="e.g. Northwind Agency — Vibe Code Studio"
                 style={{ ...inputSx, fontSize: 13 }}
               />
               <p style={{ fontSize: 10, color: C.muted, marginTop: 6 }}>

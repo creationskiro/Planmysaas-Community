@@ -70,7 +70,7 @@ export default function ProfileSettingsPage() {
               </h1>
             </div>
             <p style={{ fontSize: 13.5, color: "var(--muted-fg)", lineHeight: 1.6, margin: 0, maxWidth: 720, fontFamily: "'Inter Tight', sans-serif" }}>
-              Manage your identity, builder persona, and legal billing details.
+              Manage your identity and builder persona.
             </p>
           </div>
           <NovaButton

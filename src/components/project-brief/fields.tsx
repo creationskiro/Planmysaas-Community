@@ -190,7 +190,7 @@ export function BuildContextFields({ value, onChange, market }: {
           <Input type="date" value={value.launchBy ?? ""} onChange={e => set({ launchBy: e.target.value || undefined })} className="h-9 max-w-[220px] text-[13px]" />
         </div>
         <div>
-          <FieldLabel hint={known ? `Usually ${known.currency} for ${known.name}.` : "The currency your prices are in, e.g. INR, USD, EUR."}>Currency</FieldLabel>
+          <FieldLabel hint={known ? `Usually ${known.currency} for ${known.name}.` : "The currency your prices are in, e.g. USD, EUR, GBP."}>Currency</FieldLabel>
           <Input value={value.currency ?? ""} placeholder={known?.currency ?? "USD"} maxLength={3}
             onChange={e => set({ currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") || undefined })}
             className="h-9 max-w-[120px] text-[13px] uppercase" aria-label="Currency code" />

@@ -690,7 +690,7 @@ function NewBranchModal({ projectId, onClose, onCreated }: {
         </Field>
 
         <Field label="Target audience override" hint="Replaces the project's default audience for this branch only">
-          <input value={targetAudience} onChange={e => setTargetAudience(e.target.value.slice(0, 200))} placeholder="e.g. Indian SMBs, 10-50 employees" style={inputSx} />
+          <input value={targetAudience} onChange={e => setTargetAudience(e.target.value.slice(0, 200))} placeholder="e.g. SMBs with 10-50 employees" style={inputSx} />
         </Field>
         <Field label="Tech constraints">
           <input value={techConstraints} onChange={e => setTechConstraints(e.target.value.slice(0, 400))} placeholder="e.g. must use Postgres, no Redis" style={inputSx} />

@@ -73,7 +73,7 @@ export const upgradeVerdictDef: SectionDef = {
         "",
         "BLURB STYLE: 2-4 sentences. Direct. Cites specific findings from sections (positioning taxonomy, named debt items, named opportunity).",
         "Bad: 'Strong product with growth potential.' (generic)",
-        "Good: 'Product is the fast-follower in Indian project mgmt SaaS, but Linear's recent India launch threatens the moat. Build the regional-language wedge (U.4 opportunity #2) as v2; skip the AI-summaries quick-win — Notion just shipped it.'",
+        "Good: 'Product is the fast-follower in mid-market project mgmt SaaS, but Linear's push into mid-market threatens the moat. Build the local-language wedge (U.4 opportunity #2) as v2; skip the AI-summaries quick-win — Notion just shipped it.'",
         "",
         "PRIORITIES + RISKS: cite specific section findings, not generic encouragement.",
         "",

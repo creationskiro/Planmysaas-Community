@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       <table style="width:100%;border-collapse:collapse;font-size:14px">
         <tr><td style="padding:8px 0;color:#555;width:100px">Type</td><td style="padding:8px 0;font-weight:600">Login Rate Limit</td></tr>
         <tr><td style="padding:8px 0;color:#555">IP</td><td style="padding:8px 0">${ip}</td></tr>
-        <tr><td style="padding:8px 0;color:#555">Time</td><td style="padding:8px 0">${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td></tr>
+        <tr><td style="padding:8px 0;color:#555">Time</td><td style="padding:8px 0">${new Date().toLocaleString("en-US", { timeZone: "UTC", timeZoneName: "short" })}</td></tr>
       </table>
     </div>`
     ).catch(() => {})
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
               <tr><td style="padding:8px 0;color:#555;width:100px">Email</td><td style="padding:8px 0;font-weight:600">${normalEmail}</td></tr>
               <tr><td style="padding:8px 0;color:#555">IP</td><td style="padding:8px 0">${ip}</td></tr>
               <tr><td style="padding:8px 0;color:#555">Duration</td><td style="padding:8px 0">15 minutes</td></tr>
-              <tr><td style="padding:8px 0;color:#555">Time</td><td style="padding:8px 0">${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td></tr>
+              <tr><td style="padding:8px 0;color:#555">Time</td><td style="padding:8px 0">${new Date().toLocaleString("en-US", { timeZone: "UTC", timeZoneName: "short" })}</td></tr>
             </table>
           </div>`
         ).catch(() => {})

@@ -401,7 +401,7 @@ export function ContextEditor({ ideaId, kind, initial, onClose }: ContextEditorP
               <textarea
                 value={rawInput}
                 onChange={(e) => setRawInput(e.target.value)}
-                placeholder="An AI tax assistant for Indian CAs that auto-drafts GST returns from bank statements…"
+                placeholder="An AI bookkeeping assistant for freelance accountants that auto-drafts tax filings from bank statements…"
                 rows={4}
                 style={{ ...inputStyle(), resize: "vertical", minHeight: 88, fontFamily: "inherit" }}
               />
@@ -451,14 +451,14 @@ export function ContextEditor({ ideaId, kind, initial, onClose }: ContextEditorP
               style={inputStyle()}
             >
               <option value="">— Pick one —</option>
-              <option value="india">India</option>
+              <option value="global">Global</option>
               <option value="us">United States</option>
               <option value="eu">Europe</option>
               <option value="uk">United Kingdom</option>
+              <option value="india">India</option>
               <option value="sea">Southeast Asia</option>
               <option value="latam">Latin America</option>
               <option value="africa">Africa</option>
-              <option value="global">Global</option>
             </select>
           </Field>
 
@@ -470,7 +470,7 @@ export function ContextEditor({ ideaId, kind, initial, onClose }: ContextEditorP
             <textarea
               value={founderAdvantage}
               onChange={(e) => setFounderAdvantage(e.target.value)}
-              placeholder="10 years in fintech, built and exited a payment infra startup, currently consult for 3 Series A SaaS founders in India."
+              placeholder="10 years in fintech, built and exited a payment infra startup, currently consult for 3 Series A SaaS founders."
               rows={3}
               style={{ ...inputStyle(), resize: "vertical", minHeight: 72, fontFamily: "inherit" }}
             />

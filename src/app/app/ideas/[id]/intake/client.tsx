@@ -635,9 +635,9 @@ function GeographyStep({
         value={geo}
         options={[
           { value: "global", label: "Global" },
-          { value: "india", label: "India" },
           { value: "us", label: "US" },
           { value: "eu", label: "EU" },
+          { value: "india", label: "India" },
           { value: "sea", label: "South-East Asia" },
           { value: "latam", label: "LatAm" },
           { value: "africa", label: "Africa" },
@@ -661,7 +661,7 @@ function GeographyStep({
             onChange={(e) =>
               setAnswers({ ...answers, geographyCustom: e.target.value })
             }
-            placeholder="e.g. Germany, UAE, Tier-1 Indian metros"
+            placeholder="e.g. Germany, UAE, Brazil's largest cities"
             style={inputStyle}
             maxLength={120}
           />

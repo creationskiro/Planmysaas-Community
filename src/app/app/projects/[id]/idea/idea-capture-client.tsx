@@ -1065,7 +1065,7 @@ export default function IdeaCaptureClient({ workspaceId }: { workspaceId: string
               Guide the AI on what matters to you. This dramatically improves output quality.
             </p>
             <textarea {...register("founderRules")} onFocus={focusField} onBlur={blurField()}
-              placeholder={"Keep version 1 simple and revenue-focused\nPrioritize Indian market first\nAvoid building a full LMS in phase 1\nMake mobile experience strong"}
+              placeholder={"Keep version 1 simple and revenue-focused\nWin one launch market before expanding\nAvoid building a full LMS in phase 1\nMake mobile experience strong"}
               rows={5} style={{ ...inputBase, resize: "vertical" as const, minHeight: 100 }} />
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 8 }}>
               {smartTags.map(tag => {
@@ -1180,7 +1180,7 @@ export default function IdeaCaptureClient({ workspaceId }: { workspaceId: string
                 <FieldGroup>
                   <label style={labelStyle}><Link2 style={{ width: 12, height: 12, color: "var(--muted-fg)" }} /> Integrations Needed</label>
                   <textarea {...register("integrations")} onFocus={focusField} onBlur={blurField()}
-                    placeholder="e.g. Stripe, WhatsApp API, Razorpay" rows={3} style={{ ...inputBase, resize: "vertical" as const, minHeight: 80 }} />
+                    placeholder="e.g. Stripe, WhatsApp API, Google Calendar" rows={3} style={{ ...inputBase, resize: "vertical" as const, minHeight: 80 }} />
                 </FieldGroup>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 16 }}>

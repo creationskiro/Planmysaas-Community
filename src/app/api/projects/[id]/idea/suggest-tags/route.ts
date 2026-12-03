@@ -68,7 +68,7 @@ export async function POST(
 Rules:
 - Return 6–8 chips.
 - Each chip is 2–5 words, imperative voice ("Ship weekly", "Mobile-first", "SOC2 from day one", "Avoid custom billing").
-- Tailor to the product's shape: B2B vs B2C, Mobile vs Web, AI-heavy vs simple CRUD, enterprise vs SMB, India vs global, subscription vs usage-based.
+- Tailor to the product's shape: B2B vs B2C, Mobile vs Web, AI-heavy vs simple CRUD, enterprise vs SMB, single-country vs global, subscription vs usage-based.
 - Do NOT repeat anything already in the founder's existing rules.
 - Banned words: delve, leverage, seamless, robust, world-class, cutting-edge, game-changer.
 

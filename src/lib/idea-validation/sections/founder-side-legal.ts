@@ -104,7 +104,7 @@ export const founderSideLegalDef: SectionDef = {
         "ALWAYS frame as DIRECTIONAL and END WITH THE LAWYER DISCLAIMER.",
         "",
         "RULES:",
-        "  · Recommend incorporation jurisdiction based on FOUNDER GEOGRAPHY + TARGET MARKET (e.g. India founder + US enterprise target → DE C-Corp via flip; India founder + India SMB → Pvt Ltd India).",
+        "  · Recommend incorporation jurisdiction based on FOUNDER GEOGRAPHY + TARGET MARKET (e.g. non-US founder + US enterprise target → Delaware C-Corp; UK founder + UK SMB → UK Ltd; India founder + India SMB → Pvt Ltd India).",
         "  · IP & agreements: list IP assignment, NDA, advisor agreement, founder vesting, etc. with WHEN each becomes urgent.",
         "  · Cap table: founder vesting (4-year, 1-year cliff), option pool size (10-15% pre-seed standard), early-hire equity ranges.",
         "  · Insurance: E&O essential at first paid customer; cyber when handling sensitive data; D&O when board forms.",
