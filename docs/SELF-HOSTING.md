@@ -9,7 +9,9 @@ The full guide: install step by step, HTTPS, MCP agents, every setting, backups,
 ### What you need
 
 - **Docker with Compose v2** — Docker Desktop on macOS/Windows, Docker Engine on Linux. Check with `docker compose version`.
-- **An AI key** — [Anthropic](https://console.anthropic.com/) (recommended) or [OpenAI](https://platform.openai.com/api-keys). With both, OpenAI is also used for embeddings and UI screen images.
+- **An AI to do the writing, one of:**
+  - **Any MCP client you already use** (Claude Code, Cursor, Windsurf, VS Code…). No API key needed: your client's model writes the validation and the blueprint, the app checks and saves each step. See [Use it from Claude Code, Cursor or any MCP agent](#-use-it-from-claude-code-cursor-or-any-mcp-agent).
+  - **An API key** — [Anthropic](https://console.anthropic.com/) (recommended) or [OpenAI](https://platform.openai.com/api-keys), so the server runs everything itself. With both, OpenAI is also used for embeddings and UI screen images.
 - **~2 GB free RAM** for the first image build, and a few GB of disk.
 - `git` and `openssl` (already on macOS and most Linux systems).
 
@@ -43,7 +45,7 @@ openssl rand -hex 24   # → POSTGRES_PASSWORD
 | `APP_URL` and `NEXT_PUBLIC_APP_URL` | The address people will open. Same value in both. | `http://localhost:3000` |
 | `JWT_SECRET` | First value from step 3. Signs login sessions. | `9f2c…` (64 chars) |
 | `AI_KEYS_ENC_KEY` | Second value. Encrypts the AI keys members save. | `4b71…` (64 chars) |
-| `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` | Your key. At least one. | `sk-ant-…` |
+| `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` | Optional. Leave empty if your MCP client will do the writing. | `sk-ant-…` |
 | `POSTGRES_PASSWORD` | Third value. Compose refuses to start without it. | `c0de…` |
 
 Everything else is optional.
@@ -148,7 +150,7 @@ Cursor, Claude Desktop and other clients:
 | **On this install's AI** | `create_idea` · `run_validation` · `validation_progress` · `get_validation_report` · `create_project_from_idea` · `create_project` · `run_research` · `generate_blueprint` · `project_status` · `get_blueprint` | The server's key, or the member's own key |
 | **Written by the agent** | `list_ideas` · `next_validation_step` · `submit_section` · `list_projects` · `blueprint_progress` · `next_blueprint_step` · `submit_blueprint_answer` | **The agent's own model.** No server key needed; the app checks and saves each step. |
 
-Already paying for Claude Max or Cursor? Use the second mode: your agent does the writing, the app supplies the method, checks every section and stores the result.
+Already paying for Claude Max or Cursor? Use the second mode: your agent does the writing, the app supplies the method, checks every section and stores the result. With no server key you still get the validation report, the core blueprint (product definition, architecture, feature specs, technical design, phases) and the prompt pack. Nova chat in the app, research for projects started without a validation, and the frontend, frameworks and documentation generators still use a server key today.
 
 Revoke a key on the same Settings page and the agent loses access at once.
 
@@ -166,8 +168,8 @@ Everything is an environment variable in `.env`; [`.env.example`](../.env.exampl
 | `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` | Keep it the same as `APP_URL`. |
 | `JWT_SECRET` | — | Signs login sessions. `openssl rand -hex 32`. |
 | `AI_KEYS_ENC_KEY` | — | Encrypts members' saved AI keys. Different from `JWT_SECRET`. |
-| `ANTHROPIC_API_KEY` | — | Runs validation, blueprints and Nova. Recommended. |
-| `OPENAI_API_KEY` | — | Fallback model, plus embeddings and UI screen images. |
+| `ANTHROPIC_API_KEY` | — | Optional. Lets the server run validation, blueprints and Nova itself. Not needed when an MCP client writes. |
+| `OPENAI_API_KEY` | — | Optional. Fallback model, plus embeddings and UI screen images. |
 | `POSTGRES_PASSWORD` | — | Password for the bundled Postgres. |
 
 ### Database
@@ -277,7 +279,7 @@ Production without Docker: `npm run build`, then `npm start`.
 | `port is already allocated` | Set `PORT=3100` in `.env`, update `APP_URL` and `NEXT_PUBLIC_APP_URL` to match, run `docker compose up -d`. |
 | No verification email | Without SMTP or Resend it's in the log: `docker compose logs app \| grep -A6 "\[email\]"`. |
 | `schema sync failed` after an upgrade | The upgrade needs a change that could drop data. Back up, read the message, then run `db push` by hand. |
-| Validation fails straight away | Check the AI key is valid and has credit. `docker compose logs app` shows the provider's error. |
+| Validation fails straight away | No server key? The **Validate idea** button runs on the server's AI, so run validation from your MCP client instead (`next_validation_step`). With a key, check it is valid and has credit. `docker compose logs app` shows the provider's error. |
 | Email links point to `localhost` | Set `APP_URL` and `NEXT_PUBLIC_APP_URL`, run `docker compose up -d`. |
 
 Still stuck? [Open an issue](https://github.com/creationskiro/planmysaas-community/issues) with your version (`git rev-parse --short HEAD`), Docker or Node, and the relevant log lines.
