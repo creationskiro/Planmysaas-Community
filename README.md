@@ -2,21 +2,25 @@
 
 <img src="./docs/logo.svg" alt="PlanMySaaS" width="300" />
 
-# Give us your idea. Get the plan your AI can actually build.
+# Got a SaaS idea, but stuck on what to do next?
 
-**PlanMySaaS Community Edition** validates your SaaS idea, then turns it into a complete, connected blueprint:<br/>
-research, architecture, feature specs, data model, frontend, phases, and ready-to-paste prompts for your coding AI.
+**Which features should it have? How should the app work, screen to screen? What do you build first?**<br/>
+**Is it even worth building?** PlanMySaaS answers all of it, before you write a line of code.
 
-**Open source · Self-hosted · Your own AI key · Free forever**
+PlanMySaaS Community Edition validates your idea, then turns it into a complete, connected blueprint:<br/>
+features, user flows, architecture, data model, screens, build phases, and ready-to-paste prompts for your coding AI.
+
+**Open source · Self-hosted · Runs on the AI you already use (any MCP client) · API key optional · Free forever**
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-FF7A00.svg)](LICENSE)
 [![Self-host with Docker](https://img.shields.io/badge/Self--host-Docker%20Compose-1B1B1B)](#-install-in-5-minutes)
-[![MCP ready](https://img.shields.io/badge/MCP-Claude%20Code%20·%20Cursor-1B1B1B)](#-let-your-ai-agent-drive-it)
+[![Runs over MCP](https://img.shields.io/badge/Runs%20over%20MCP-no%20API%20key%20needed-1B1B1B)](#-runs-on-the-ai-you-already-use)
 [![Powered by PlanMySaaS](https://img.shields.io/badge/Powered%20by-PlanMySaaS-FF7A00)](https://www.planmysaas.com)
 [![GitHub stars](https://img.shields.io/github/stars/creationskiro/planmysaas-community?style=social)](https://github.com/creationskiro/planmysaas-community/stargazers)
 
+[**Is this you?**](#-you-have-an-idea-now-what) ·
+[**Run it on your AI**](#-runs-on-the-ai-you-already-use) ·
 [**Product tour**](#-product-tour) ·
-[**How it works**](#-how-it-works) ·
 [**Every feature**](#-every-feature-in-detail) ·
 [**vs ChatGPT**](#-why-not-just-ask-chatgpt) ·
 [**Install**](#-install-in-5-minutes) ·
@@ -25,6 +29,52 @@ research, architecture, feature specs, data model, frontend, phases, and ready-t
 </div>
 
 <!-- VIDEO: drag-and-drop the intro video here in GitHub's editor (it becomes a user-attachments link that plays inline). -->
+
+---
+
+## 🤯 You have an idea. Now what?
+
+The idea is clear in your head. The moment you try to start, it isn't:
+
+- **"What features does v1 actually need?"** Everything feels important, so nothing gets cut.
+- **"How should the app work?"** Who signs up, what they see first, what happens after they click.
+- **"What do I build first, and what can wait?"**
+- **"Is anyone going to pay for this?"** Or will it be three months spent on the wrong thing?
+- **"How do I explain all this to my developer or my coding AI?"** So it builds what I mean, not what it guesses.
+
+So you open ChatGPT, get a different answer every time, and the idea stays an idea.
+
+**PlanMySaaS is built for exactly this gap, between "I have an idea" and "I know exactly what to build".**
+
+| Your question | What PlanMySaaS gives you |
+|---|---|
+| Is it worth building? | An honest go / no-go verdict and score from a ~30-section validation report: market, competitors, pricing, risks |
+| What features should it have? | Every feature listed, prioritised and specced: user flows, rules, edge cases, definition of done |
+| How should the app work? | User journeys, screens and routes, roles and permissions, the data model and APIs behind them |
+| What do I build first? | A phased plan from MVP to launch, with dependencies in order |
+| How do I hand it to my coding AI? | A prompt pack: one master system prompt, context files, and one prompt per feature |
+
+---
+
+## 🧠 Runs on the AI you already use
+
+**You don't need an API key.** Connect PlanMySaaS to Claude Code, Cursor, Windsurf, VS Code or any other MCP client, and **your own AI does the thinking**, on the plan you already pay for, like Claude Pro/Max or Cursor.
+
+The app supplies the method: it hands your AI one step at a time, checks every answer, sends back anything that falls short, and saves the result as a proper report and blueprint you can browse, version and share.
+
+```bash
+claude mcp add --transport http planmysaas http://localhost:3000/api/mcp \
+  --header "X-API-Key: pms_ce_..."
+```
+
+Then just ask: *"Create an idea for a booking tool for yoga studios, validate it, and if the verdict is good, build the blueprint."*
+
+| How you run the AI | What you need | Good for |
+|---|---|---|
+| **Your AI client over MCP** | Any MCP client. No API key on the server. | Founders already paying for Claude, Cursor or similar |
+| **Your own API key** | An Anthropic or OpenAI key in `.env` (or each member adds their own) | Teams who want the server to run everything in the background, plus Nova chat in the app |
+
+You can mix both on one install. Setup details are in [Let your AI agent drive it](#-let-your-ai-agent-drive-it).
 
 ---
 
@@ -98,7 +148,7 @@ Every stage reads the ones before it. The architecture is built from the validat
 | 🏢 **Agency / freelancer** | Discovery takes weeks and every client brief is different. | A repeatable discovery phase: validation, architecture and a phased plan, shared as a link or PDF, with estimates you can defend. |
 | 🧠 **Non-technical founder** | You can't judge a database design or an API. | Nova asks the questions you don't know to ask and makes the technical calls, explained in plain words. |
 | 🔒 **Team with sensitive ideas** | You can't paste the roadmap into a public chatbot. | Everything runs on your server and lives in your Postgres. |
-| 🎓 **Student / no budget** | Consultants and subscriptions are out of reach. | The full method, free. You pay only for the AI calls you make. |
+| 🎓 **Student / no budget** | Consultants and subscriptions are out of reach. | The full method, free. Run it on the AI plan you already have, or pay only for the API calls you make. |
 
 ### Built for more than one kind of product
 
@@ -434,8 +484,10 @@ Then ask:
 
 | Mode | What happens | Whose AI pays |
 |---|---|---|
-| **On this install's AI** | The agent calls `run_validation`, `generate_blueprint`, `get_blueprint` … and the server does the work. | The server's key, or the member's own key |
-| **Written by the agent** | The app hands the agent one step at a time (`next_validation_step` → `submit_section`), checks every answer and saves it. | **The agent's own model.** Already paying for Claude Max or Cursor? No server key needed. |
+| **Written by your agent** (no API key) | The app hands the agent one step at a time (`next_validation_step` → `submit_section`, `next_blueprint_step` → `submit_blueprint_answer`), checks every answer and saves it. | **The agent's own model.** Already paying for Claude Max or Cursor? No server key needed. |
+| **On this install's AI** | The agent calls `run_validation`, `generate_blueprint`, `get_blueprint` … and the server does the work in the background. | The server's key, or the member's own key |
+
+With no API key at all you get the full path from idea to build: the validation report and verdict, the core blueprint (product definition, architecture, feature specs, technical design, phases) and the prompt pack, which is assembled without any AI calls. A few extras still use a server key today: Nova chat inside the app, market research for projects started without a validation, and the frontend, frameworks and documentation generators.
 
 Full tool list and setup for other clients: [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#-use-it-from-claude-code-cursor-or-any-mcp-agent).
 
@@ -443,7 +495,7 @@ Full tool list and setup for other clients: [docs/SELF-HOSTING.md](docs/SELF-HOS
 
 ## 📦 Install in 5 minutes
 
-You need **Docker with Compose** and an **[Anthropic](https://console.anthropic.com/) or [OpenAI](https://platform.openai.com/api-keys) key**.
+You need **Docker with Compose**. That's it. An **[Anthropic](https://console.anthropic.com/) or [OpenAI](https://platform.openai.com/api-keys) key** is optional: skip it if you'll run the AI from your MCP client.
 
 ```bash
 git clone https://github.com/creationskiro/planmysaas-community.git
@@ -459,7 +511,7 @@ openssl rand -hex 32   # → AI_KEYS_ENC_KEY (a different value)
 openssl rand -hex 24   # → POSTGRES_PASSWORD
 ```
 
-Put them in `.env` with your AI key:
+Put them in `.env` (the AI key line is optional):
 
 ```bash
 APP_URL=http://localhost:3000
@@ -467,7 +519,7 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 JWT_SECRET=<first value>
 AI_KEYS_ENC_KEY=<second value>
 POSTGRES_PASSWORD=<third value>
-ANTHROPIC_API_KEY=sk-ant-...     # and/or OPENAI_API_KEY
+ANTHROPIC_API_KEY=sk-ant-...     # optional; and/or OPENAI_API_KEY
 ```
 
 Start it:
@@ -480,7 +532,10 @@ The first start builds the image, starts **Postgres 16 with pgvector** and creat
 
 No email configured? The verification link is in the log: `docker compose logs app | grep -A6 "\[email\]"`.
 
-Then: **Ideas → New idea → describe it → Validate idea.** Once at least half the report is in, press **Build this idea**.
+Then either:
+
+- **No API key:** create a key under **Settings → Agents (MCP)**, connect your AI client ([how](#-let-your-ai-agent-drive-it)) and ask it to validate your idea and build the blueprint.
+- **With an API key:** **Ideas → New idea → describe it → Validate idea.** Once at least half the report is in, press **Build this idea**.
 
 > 📖 **Going to production?** HTTPS, SMTP, Google sign-in, S3/R2 storage, every environment variable, backups, upgrades and troubleshooting: **[docs/SELF-HOSTING.md](docs/SELF-HOSTING.md)**
 
@@ -501,14 +556,14 @@ Same planning engine. Two ways to run it.
 | **Sabha** — an AI team that keeps working on your product with you after the plan | — | ✅ |
 | **Growth dashboard** — launch, SEO and site monitoring | — | ✅ |
 | Where it runs | your server | our servers |
-| AI usage | your own key | plan credits, or your own AI |
+| AI usage | your MCP client's AI, or your own key | plan credits, or your own AI |
 | New features | when you `git pull` | automatic, and first |
 | Backups, updates, uptime | you | us |
 | Setup | ~5 minutes + a server | sign up and go |
 | Price | **free** (AGPL-3.0) | [see pricing](https://www.planmysaas.com/pricing) |
 | Best for | full control · data on your infra · tinkerers | founders who'd rather build than run servers |
 
-**Choose Community** if you want full control, your data on your own infrastructure, or you're happy bringing your own key.
+**Choose Community** if you want full control, your data on your own infrastructure, or you'd rather run it on the AI you already pay for.
 
 **Choose Cloud** if the project is real and your time is better spent on it than on a server: no keys, no upgrades, and **Sabha** and the **Growth dashboard** waiting once the plan is done.
 
